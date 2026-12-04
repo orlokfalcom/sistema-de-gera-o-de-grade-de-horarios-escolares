@@ -6,17 +6,20 @@
   <meta name="description" content="HIE — Horário Inteligente Escolar: ementas BNCC e Técnico SEE-MG, regras administrativas por turno, disponibilidade docente e exportação para Excel.">
   <meta name="hie-mode" content="browser">
   <title>HIE | Horário Inteligente Escolar</title>
+  <link rel="icon" type="image/svg+xml" href="./static/logo.svg">
   <link rel="stylesheet" href="./static/style.css">
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">
-      <div class="brandmark">H</div>
-      <div>
+    <button type="button" class="brand" onclick="HIE.goHome()" title="Voltar ao início" aria-label="HIE — Voltar ao início">
+      <span class="brandmark" aria-hidden="true">
+        <img src="./static/logo.svg" alt="" width="40" height="40">
+      </span>
+      <span>
         <b>HIE</b>
         <small id="schoolSubtitle">Horário Inteligente Escolar</small>
-      </div>
-    </div>
+      </span>
+    </button>
     <div class="top-actions">
       <span class="status" id="modeStatus"><i></i> Modo Navegador · GitHub Pages</span>
       <button class="btn light" type="button" onclick="HIEHelp.open()" title="Abrir Assistente de Ajuda e IA (atalho F1)">? Ajuda (F1)</button>
@@ -29,30 +32,44 @@
 
   <main class="wrap">
     <section class="hero">
-      <div>
+      <div class="hero-main">
         <div class="eyebrow">PLANEJAMENTO PEDAGÓGICO • BNCC &amp; TÉCNICO SEE-MG</div>
         <h1>Organize a escola.<br><em>Otimize cada período.</em></h1>
-        <p>Cadastre ementas dos cursos, defina oferta por turno no perfil administrativo e distribua as aulas com prioridades da BNCC e da Formação Técnica SEE-MG.</p>
+        <p>Construa grades equilibradas que respeitam o ritmo cognitivo dos estudantes, agrupam práticas laboratoriais e reduzem janelas dos professores.</p>
+        <div class="hero-pillars">
+          <span class="pillar-chip"><b>BNCC</b> nos primeiros horários</span>
+          <span class="pillar-chip"><b>Técnico SEE-MG</b> em blocos geminados</span>
+          <span class="pillar-chip"><b>Integral EMTI/EFTI</b> 45h &amp; 35h</span>
+        </div>
       </div>
       <div class="hero-card">
-        <div class="spark">✦</div>
-        <b>Motor de otimização</b>
-        <span>Prioriza BNCC nos primeiros horários, agrupa blocos práticos do Técnico SEE-MG e elimina conflitos de turmas, professores e salas.</span>
+        <div class="hero-card-head">
+          <span class="spark">✦</span>
+          <div>
+            <b>Motor Pedagógico</b>
+            <small>Otimização inteligente sem conflitos</small>
+          </div>
+        </div>
+        <ul class="hero-checklist">
+          <li>Zero choques de turma, docente e sala</li>
+          <li>Pausas e Almoço Pedagógico SEE-MG</li>
+          <li>Ajuste visual arrastando e travando aulas</li>
+        </ul>
       </div>
     </section>
 
     <section class="stats" id="stats"></section>
 
-    <nav class="tabs" role="tablist">
-      <button class="tab active" data-tab="overview">Visão geral</button>
-      <button class="tab" data-tab="syllabi">Ementas (BNCC / SEE-MG)</button>
-      <button class="tab" data-tab="classes">Turmas</button>
-      <button class="tab" data-tab="subjects">Disciplinas</button>
-      <button class="tab" data-tab="teachers">Professores</button>
-      <button class="tab" data-tab="rooms">Salas</button>
-      <button class="tab" data-tab="loads">Cargas horárias</button>
-      <button class="tab" data-tab="schedule">Grade de horários</button>
-      <button class="tab" data-tab="settings">Configurações</button>
+    <nav class="tabs" role="tablist" aria-label="Etapas do planejamento">
+      <button class="tab active" data-tab="overview"><span class="tab-ico">◈</span> Visão geral</button>
+      <button class="tab" data-tab="syllabi"><span class="tab-ico">☰</span> Ementas</button>
+      <button class="tab" data-tab="classes"><span class="tab-ico">▣</span> Turmas</button>
+      <button class="tab" data-tab="subjects"><span class="tab-ico">◎</span> Disciplinas</button>
+      <button class="tab" data-tab="teachers"><span class="tab-ico">◉</span> Professores</button>
+      <button class="tab" data-tab="rooms"><span class="tab-ico">◫</span> Salas</button>
+      <button class="tab" data-tab="loads"><span class="tab-ico">⊞</span> Cargas</button>
+      <button class="tab" data-tab="schedule"><span class="tab-ico">▦</span> Grade</button>
+      <button class="tab" data-tab="settings"><span class="tab-ico">⚙</span> Configurações</button>
     </nav>
 
     <section id="overview" class="panel active">
@@ -69,6 +86,8 @@
           <button class="btn primary big" type="button" onclick="HIE.generate()">✦ Gerar horários</button>
         </div>
       </div>
+
+      <div id="pedagogyStepper" class="pedagogy-stepper"></div>
 
       <div class="overview-grid">
         <article class="info-card">
@@ -120,6 +139,11 @@
           <button class="btn light" type="button" onclick="document.getElementById('importSyllabusFile').click()">Importar arquivo (.txt/.csv)</button>
           <input id="importSyllabusFile" type="file" accept=".txt,.csv" hidden onchange="HIE.loadSyllabusFile(this.files[0])">
         </div>
+      </div>
+
+      <div class="pedagogy-tip">
+        <span class="tip-badge">Dica pedagógica</span>
+        <span>Classifique corretamente cada disciplina entre <b>BNCC</b> (priorizada nos primeiros horários de maior foco cognitivo), <b>Técnico SEE-MG</b> (blocos geminados de 2 aulas em laboratório) e <b>Atividades Integradoras</b> (preferência pelo contraturno no Integral).</span>
       </div>
 
       <form class="syllabus-form" onsubmit="HIE.addSyllabus(event)">
@@ -224,6 +248,11 @@
           <p>Cadastre docentes, limite semanal de aulas e disponibilidade.</p>
         </div>
       </div>
+      <div class="pedagogy-tip">
+        <span class="tip-badge">Bem-estar docente</span>
+        <span>Informe a regência semanal conforme a Lei Estadual nº 20.592/2012 (<b>16 aulas</b> = 1 cargo PEB, <b>24</b> com extensão, <b>32</b> = 2 cargos) e bloqueie horários indisponíveis abaixo. O motor reduz automaticamente as janelas entre aulas.</span>
+      </div>
+
       <form class="form-grid" onsubmit="HIE.add(event,'teachers')">
         <input name="name" placeholder="Nome do professor" required>
         <input name="email" type="email" placeholder="E-mail (opcional)">
@@ -279,6 +308,11 @@
           <p>Associe turma, disciplina, professor e quantidade semanal. Cargas importadas de ementas permitem vincular o professor diretamente na lista abaixo.</p>
         </div>
       </div>
+      <div class="pedagogy-tip">
+        <span class="tip-badge">Equilíbrio da matriz</span>
+        <span>A soma semanal de aulas de cada turma deve respeitar a capacidade do turno (<b>25</b> aulas no EF Regular, <b>30</b> no EM Diurno, <b>20–25</b> no Noturno ou <b>35–45</b> no Tempo Integral). Use o filtro <b>Sem professor</b> para zerar pendências rapidamente.</span>
+      </div>
+
       <form class="form-grid load-form" onsubmit="HIE.add(event,'requirements')">
         <select name="class_id" id="loadClass" required></select>
         <select name="subject_id" id="loadSubject" required></select>

@@ -143,14 +143,24 @@
 
     const totalReqLessons = DATA.requirements.reduce((acc, r) => acc + Number(r.lessons_per_week), 0);
     const counts = [
-      ['Turmas', DATA.classes.length],
-      ['Disciplinas', DATA.subjects.length],
-      ['Professores', DATA.teachers.length],
-      ['Aulas planejadas', totalReqLessons],
-      ['Aulas geradas', DATA.timetable.length]
+      ['Turmas', DATA.classes.length, '▣', 'stat-blue', 'turmas ativas'],
+      ['Disciplinas', DATA.subjects.length, '◎', 'stat-indigo', 'componentes'],
+      ['Professores', DATA.teachers.length, '◉', 'stat-teal', 'docentes'],
+      ['Aulas planejadas', totalReqLessons, '⊞', 'stat-amber', 'aulas/semana'],
+      ['Aulas geradas', DATA.timetable.length, '✦', 'stat-emerald', 'alocadas']
     ];
     document.getElementById('stats').innerHTML = counts
-      .map(([label, value]) => `<div class="stat"><small>${label}</small><strong>${value}</strong></div>`)
+      .map(
+        ([label, value, icon, cls, unit]) => `
+        <div class="stat ${cls}">
+          <div class="stat-top">
+            <small>${label}</small>
+            <span class="stat-ico" aria-hidden="true">${icon}</span>
+          </div>
+          <strong>${value}</strong>
+          <span class="stat-sub">${unit}</span>
+        </div>`
+      )
       .join('');
 
     fillSelects();
@@ -162,6 +172,7 @@
     renderRequirements();
     renderAvailability();
     renderSchedule();
+    renderPedagogyStepper();
     renderHealthPanel();
     renderShiftSummary();
 
@@ -217,6 +228,98 @@
     if (browserTools) {
       browserTools.style.display = window.HIEStore.mode === 'server' ? 'none' : 'flex';
     }
+  }
+
+  // ===== Guided Pedagogical Journey Stepper =====
+  function renderPedagogyStepper() {
+    const el = document.getElementById('pedagogyStepper');
+    if (!el || !DATA || !window.HIEEngine) return;
+
+    const diag = window.HIEEngine.diagnoseData(DATA);
+    const hasClasses = DATA.classes.length > 0;
+    const hasSubjects = DATA.subjects.length > 0;
+    const hasTeachers = DATA.teachers.length > 0;
+    const hasLoads = DATA.requirements.length > 0;
+    const loadsReady = hasLoads && diag.missingTeacherCount === 0;
+    const hasSchedule = DATA.timetable.length > 0;
+
+    const steps = [
+      {
+        num: '1',
+        title: 'Perfil & Turnos',
+        desc: DATA.settings.see_mg_strict !== false ? 'Padrão SEE-MG ativo' : 'Modo flexível',
+        done: true,
+        tab: 'settings'
+      },
+      {
+        num: '2',
+        title: 'Turmas & Ementas',
+        desc: hasClasses ? `${DATA.classes.length} turma(s) · ${DATA.subjects.length} disc.` : 'Cadastre turmas e matriz',
+        done: hasClasses && hasSubjects,
+        tab: hasClasses ? 'syllabi' : 'classes'
+      },
+      {
+        num: '3',
+        title: 'Corpo Docente',
+        desc: hasTeachers ? `${DATA.teachers.length} professor(es)` : 'Cadastre docentes',
+        done: hasTeachers,
+        tab: 'teachers'
+      },
+      {
+        num: '4',
+        title: 'Cargas Horárias',
+        desc: loadsReady
+          ? `${DATA.requirements.length} carga(s) vinculadas`
+          : diag.missingTeacherCount > 0
+          ? `${diag.missingTeacherCount} sem professor`
+          : 'Vincule aulas às turmas',
+        done: loadsReady,
+        tab: 'loads'
+      },
+      {
+        num: '5',
+        title: 'Grade Otimizada',
+        desc: hasSchedule ? `${DATA.timetable.length} aulas geradas` : 'Pronto para gerar',
+        done: hasSchedule,
+        tab: 'schedule'
+      }
+    ];
+
+    const doneCount = steps.filter((s) => s.done).length;
+    const pct = Math.round((doneCount / steps.length) * 100);
+    let currentFound = false;
+
+    const stepsHtml = steps
+      .map((s) => {
+        let stateCls = 'is-pending';
+        if (s.done) stateCls = 'is-done';
+        else if (!currentFound) {
+          stateCls = 'is-current';
+          currentFound = true;
+        }
+        return `
+          <button type="button" class="pstep ${stateCls}" onclick="HIE.tab('${s.tab}')">
+            <span class="pstep-dot">${s.done ? '✓' : s.num}</span>
+            <span class="pstep-text">
+              <b>${esc(s.title)}</b>
+              <small>${esc(s.desc)}</small>
+            </span>
+          </button>`;
+      })
+      .join('');
+
+    el.innerHTML = `
+      <div class="pstepper-head">
+        <div>
+          <span class="pstepper-eyebrow">TRILHA PEDAGÓGICA DE MONTAGEM</span>
+          <strong>${pct === 100 ? 'Planejamento completo! Grade pronta para uso.' : `Progresso da escola: ${doneCount} de ${steps.length} etapas concluídas`}</strong>
+        </div>
+        <div class="pstepper-meter">
+          <div class="pstepper-bar"><div class="pstepper-fill" style="width:${pct}%"></div></div>
+          <span>${pct}%</span>
+        </div>
+      </div>
+      <div class="pstepper-track">${stepsHtml}</div>`;
   }
 
   // ===== Pre-generation Diagnostic Health Panel =====
@@ -1017,6 +1120,11 @@
   // ===== Public actions exposed on window.HIE =====
   const HIE = {
     tab,
+    goHome() {
+      selectedSlot = null;
+      tab('overview');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
     syncClassLevelOptions,
     closeModal,
     openEditModal,

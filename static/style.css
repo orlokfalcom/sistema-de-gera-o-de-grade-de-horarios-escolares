@@ -42,17 +42,47 @@ body {
   display: flex;
   align-items: center;
   gap: 11px;
+  background: none;
+  border: 0;
+  padding: 4px 10px 4px 4px;
+  margin-left: -4px;
+  border-radius: 14px;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.16s ease, transform 0.16s ease;
+}
+
+.brand:hover {
+  background: rgba(36, 87, 214, 0.06);
+}
+
+.brand:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
 }
 
 .brandmark {
   width: 40px;
   height: 40px;
   border-radius: 13px;
-  background: linear-gradient(135deg, #2457d6, #51a5ef);
-  color: #fff;
   display: grid;
   place-items: center;
-  font: 800 23px Manrope, sans-serif;
+  flex-shrink: 0;
+  box-shadow: 0 4px 12px rgba(36, 87, 214, 0.24);
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.brand:hover .brandmark {
+  transform: translateY(-1px) scale(1.03);
+  box-shadow: 0 6px 16px rgba(36, 87, 214, 0.34);
+}
+
+.brandmark img {
+  width: 40px;
+  height: 40px;
+  display: block;
 }
 
 .brand b {
@@ -2100,4 +2130,606 @@ html.dark .help-ref-table kbd {
   background: #1e293b;
   border-color: #334155;
   color: #e2e8f0;
+}
+
+
+/* ==========================================================================
+   HIE — Layout Moderno & Altamente Pedagógico
+   ========================================================================== */
+
+body {
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(circle at 12% 0%, rgba(36, 87, 214, 0.06) 0%, transparent 42%),
+    radial-gradient(circle at 88% 8%, rgba(29, 185, 128, 0.06) 0%, transparent 38%),
+    radial-gradient(rgba(16, 33, 62, 0.045) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 24px 24px;
+  -webkit-font-smoothing: antialiased;
+}
+
+.topbar {
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid rgba(229, 234, 241, 0.9);
+  box-shadow: 0 4px 20px rgba(16, 33, 62, 0.04);
+}
+
+/* Hero Pedagógico */
+.hero {
+  position: relative;
+  background:
+    radial-gradient(circle at 85% 15%, rgba(81, 165, 239, 0.32), transparent 46%),
+    radial-gradient(circle at 12% 95%, rgba(29, 185, 128, 0.22), transparent 42%),
+    linear-gradient(125deg, #0d1f3c 0%, #173668 55%, #2254a8 100%);
+  border-radius: 26px;
+  padding: 36px 40px;
+  box-shadow: 0 20px 44px rgba(15, 35, 71, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.hero::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+  background-size: 32px 32px;
+  pointer-events: none;
+}
+
+.hero-main,
+.hero-card {
+  position: relative;
+  z-index: 1;
+}
+
+.hero-pillars {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.pillar-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.11);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #e6f0ff;
+  font-size: 11.5px;
+  backdrop-filter: blur(6px);
+}
+
+.pillar-chip b {
+  color: #7ee8cc;
+  font-weight: 700;
+}
+
+.hero-card {
+  width: 295px;
+  min-width: 250px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(12px);
+  border-radius: 20px;
+  padding: 20px 22px;
+  gap: 12px;
+  box-shadow: 0 12px 28px rgba(8, 19, 41, 0.22);
+}
+
+.hero-card-head {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.hero-card-head .spark {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  background: linear-gradient(135deg, rgba(94, 234, 212, 0.26), rgba(36, 87, 214, 0.35));
+  border: 1px solid rgba(126, 232, 204, 0.35);
+  display: grid;
+  place-items: center;
+  font-size: 18px;
+  color: #7ee8cc;
+  flex-shrink: 0;
+}
+
+.hero-card-head small {
+  display: block;
+  font-size: 11px;
+  color: #bfd3f0;
+  margin-top: 2px;
+}
+
+.hero-checklist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.hero-checklist li {
+  font-size: 12px;
+  color: #e3edf9;
+  line-height: 1.45;
+  padding-left: 18px;
+  position: relative;
+}
+
+.hero-checklist li::before {
+  content: '✓';
+  position: absolute;
+  left: 0;
+  top: 0;
+  color: #6ee7b7;
+  font-weight: 800;
+}
+
+/* KPI Stat Cards */
+.stats {
+  gap: 14px;
+  margin: 22px 0 18px;
+}
+
+.stat {
+  position: relative;
+  overflow: hidden;
+  border-radius: 16px;
+  padding: 16px 18px;
+  box-shadow: 0 4px 14px rgba(16, 33, 62, 0.04);
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+.stat::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: var(--blue);
+}
+
+.stat.stat-indigo::before { background: #6366f1; }
+.stat.stat-teal::before { background: #0d9488; }
+.stat.stat-amber::before { background: #d97706; }
+.stat.stat-emerald::before { background: #158059; }
+
+.stat:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px rgba(16, 33, 62, 0.08);
+}
+
+.stat-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.stat-ico {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  background: #edf3ff;
+  color: var(--blue);
+}
+
+.stat.stat-indigo .stat-ico { background: #eef2ff; color: #4f46e5; }
+.stat.stat-teal .stat-ico { background: #e6fffa; color: #0f766e; }
+.stat.stat-amber .stat-ico { background: #fffbeb; color: #b45309; }
+.stat.stat-emerald .stat-ico { background: #e7f8f0; color: #158059; }
+
+.stat strong {
+  font: 800 28px/1.1 Manrope, sans-serif;
+  margin-top: 8px;
+}
+
+.stat-sub {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 3px;
+}
+
+/* Navegação moderna em pílulas */
+.tabs {
+  display: flex;
+  gap: 6px;
+  padding: 6px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  margin-top: 18px;
+  margin-bottom: 16px;
+  box-shadow: 0 4px 16px rgba(16, 33, 62, 0.04);
+}
+
+.tab {
+  border: 0;
+  border-bottom: 0;
+  border-radius: 11px;
+  padding: 10px 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font: 600 12.5px 'DM Sans', sans-serif;
+  color: #5b6b84;
+  transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.tab-ico {
+  font-size: 13px;
+  opacity: 0.78;
+}
+
+.tab:hover {
+  background: #f1f5fb;
+  color: var(--ink);
+}
+
+.tab.active {
+  background: linear-gradient(135deg, #2457d6, #1d4ed8);
+  color: #fff;
+  box-shadow: 0 6px 14px rgba(36, 87, 214, 0.28);
+}
+
+.tab.active .tab-ico {
+  opacity: 1;
+}
+
+/* Painéis elevados */
+.panel {
+  border-radius: 22px;
+  padding: 30px;
+  box-shadow: 0 10px 30px rgba(16, 33, 62, 0.05);
+  animation: panelFadeIn 0.2s ease;
+}
+
+@keyframes panelFadeIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Trilha Pedagógica Interativa */
+.pedagogy-stepper {
+  background: linear-gradient(180deg, #f8fbff 0%, #f2f7ff 100%);
+  border: 1px solid #dbe7fb;
+  border-radius: 18px;
+  padding: 18px 20px;
+  margin-bottom: 22px;
+}
+
+.pstepper-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+.pstepper-eyebrow {
+  display: block;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1.4px;
+  color: var(--blue);
+  margin-bottom: 3px;
+}
+
+.pstepper-head strong {
+  font: 700 14.5px Manrope, sans-serif;
+  color: var(--ink);
+}
+
+.pstepper-meter {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font: 700 12px Manrope, sans-serif;
+  color: var(--blue);
+}
+
+.pstepper-bar {
+  width: 120px;
+  height: 8px;
+  border-radius: 999px;
+  background: #dce7fa;
+  overflow: hidden;
+}
+
+.pstepper-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #2457d6, #1db980);
+  transition: width 0.35s ease;
+}
+
+.pstepper-track {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.pstep {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  background: #fff;
+  border: 1px solid #e1eaf7;
+  border-radius: 13px;
+  padding: 11px 12px;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.pstep:hover {
+  transform: translateY(-2px);
+  border-color: #b7cef7;
+  box-shadow: 0 6px 14px rgba(36, 87, 214, 0.1);
+}
+
+.pstep-dot {
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  font: 800 12px Manrope, sans-serif;
+  flex-shrink: 0;
+  background: #edf2fa;
+  color: #64748b;
+}
+
+.pstep.is-done {
+  border-color: #bfead7;
+  background: #f5fdf9;
+}
+
+.pstep.is-done .pstep-dot {
+  background: #158059;
+  color: #fff;
+}
+
+.pstep.is-current {
+  border-color: var(--blue);
+  background: #fff;
+  box-shadow: 0 0 0 3px rgba(36, 87, 214, 0.12);
+}
+
+.pstep.is-current .pstep-dot {
+  background: var(--blue);
+  color: #fff;
+}
+
+.pstep-text {
+  min-width: 0;
+}
+
+.pstep-text b {
+  display: block;
+  font: 700 12px Manrope, sans-serif;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pstep-text small {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Dicas Pedagógicas Contextuais */
+.pedagogy-tip {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 13px 16px;
+  margin-bottom: 18px;
+  border-radius: 14px;
+  background: linear-gradient(90deg, #f0f7ff 0%, #f4fbf8 100%);
+  border: 1px solid #d7e7fb;
+  border-left: 4px solid var(--blue);
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: #334866;
+}
+
+.tip-badge {
+  flex-shrink: 0;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #2457d6;
+  color: #fff;
+  font: 700 10.5px Manrope, sans-serif;
+  letter-spacing: 0.3px;
+  margin-top: 1px;
+}
+
+/* Cards de Visão Geral & Botões */
+.info-card {
+  border-radius: 17px;
+  background: #fcfdff;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+.info-card:hover {
+  transform: translateY(-3px);
+  border-color: #c7daf8;
+  box-shadow: 0 12px 24px rgba(36, 87, 214, 0.08);
+}
+
+.btn.primary {
+  background: linear-gradient(135deg, #2457d6, #1b46b5);
+  box-shadow: 0 4px 12px rgba(36, 87, 214, 0.24);
+}
+
+.btn.primary:hover {
+  box-shadow: 0 8px 18px rgba(36, 87, 214, 0.32);
+}
+
+.form-grid input:focus,
+.form-grid select:focus,
+.settings-form input:focus,
+.settings-form select:focus,
+.actions select:focus,
+textarea:focus {
+  outline: none;
+  border-color: var(--blue);
+  box-shadow: 0 0 0 3px rgba(36, 87, 214, 0.14);
+}
+
+/* Grade de horários mais legível e pedagógica */
+.schedule-table td.lesson-bncc {
+  border-left: 3px solid #2457d6;
+}
+
+.schedule-table td.lesson-tech {
+  border-left: 3px solid #0f9d76;
+}
+
+.schedule-table td.lesson-itin {
+  border-left: 3px solid #d97706;
+}
+
+/* Dark Mode para os novos elementos pedagógicos */
+html.dark body {
+  background-image:
+    radial-gradient(circle at 12% 0%, rgba(59, 130, 246, 0.12) 0%, transparent 42%),
+    radial-gradient(circle at 88% 8%, rgba(16, 185, 129, 0.08) 0%, transparent 38%),
+    radial-gradient(rgba(148, 163, 184, 0.07) 1px, transparent 1px);
+}
+
+html.dark .topbar {
+  background: rgba(17, 26, 46, 0.88);
+  border-bottom-color: var(--line);
+}
+
+html.dark .tabs {
+  background: #111a2e;
+  border-color: var(--line);
+}
+
+html.dark .tab {
+  color: #94a3b8;
+}
+
+html.dark .tab:hover {
+  background: #1b2945;
+  color: #f1f5f9;
+}
+
+html.dark .tab.active {
+  background: linear-gradient(135deg, #2563eb, #1d4ed8);
+  color: #fff;
+}
+
+html.dark .stat-ico {
+  background: #1a2947;
+  color: #93c5fd;
+}
+
+html.dark .stat.stat-indigo .stat-ico { background: #1e2246; color: #a5b4fc; }
+html.dark .stat.stat-teal .stat-ico { background: #133136; color: #5eead4; }
+html.dark .stat.stat-amber .stat-ico { background: #332515; color: #fcd34d; }
+html.dark .stat.stat-emerald .stat-ico { background: #133128; color: #6ee7b7; }
+
+html.dark .pedagogy-stepper {
+  background: linear-gradient(180deg, #131f38 0%, #101a30 100%);
+  border-color: #243659;
+}
+
+html.dark .pstepper-bar {
+  background: #233354;
+}
+
+html.dark .pstep {
+  background: #0f172a;
+  border-color: #233354;
+}
+
+html.dark .pstep.is-done {
+  background: #0f241f;
+  border-color: #1f5c49;
+}
+
+html.dark .pstep.is-current {
+  background: #13213d;
+  border-color: #3b82f6;
+}
+
+html.dark .pstep-dot {
+  background: #1e293b;
+  color: #94a3b8;
+}
+
+html.dark .pedagogy-tip {
+  background: linear-gradient(90deg, #14223d 0%, #122829 100%);
+  border-color: #253b66;
+  border-left-color: #3b82f6;
+  color: #cbd5e1;
+}
+
+html.dark .info-card {
+  background: #111a2e;
+}
+
+html.dark .brand:hover {
+  background: rgba(96, 165, 250, 0.1);
+}
+
+/* Responsividade */
+@media (max-width: 960px) {
+  .pstepper-track {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .hero {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 28px 24px;
+  }
+  .hero-card {
+    width: 100%;
+  }
+}
+
+@media (max-width: 560px) {
+  .pstepper-track {
+    grid-template-columns: 1fr;
+  }
+  .pedagogy-tip {
+    flex-direction: column;
+    gap: 6px;
+  }
+}
+
+/* Impressão limpa */
+@media print {
+  .pedagogy-stepper,
+  .pedagogy-tip,
+  .hero-pillars {
+    display: none !important;
+  }
 }

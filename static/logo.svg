@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Logo HIE — Horário Inteligente Escolar">
+  <defs>
+    <linearGradient id="hieBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#132d63"/>
+      <stop offset="52%" stop-color="#2457d6"/>
+      <stop offset="100%" stop-color="#4ea8f5"/>
+    </linearGradient>
+    <linearGradient id="hieMint" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#5eead4"/>
+      <stop offset="100%" stop-color="#1db980"/>
+    </linearGradient>
+    <linearGradient id="hieSheen" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Base rounded badge -->
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#hieBg)"/>
+  <path d="M18 2h28a16 16 0 0 1 16 16v10c-16 6-40 6-60 0V18A16 16 0 0 1 18 2z" fill="url(#hieSheen)"/>
+
+  <!-- Subtle background grid hints (top-center & bottom-center) -->
+  <rect x="27" y="14" width="10" height="10" rx="3" fill="#ffffff" opacity="0.18"/>
+  <rect x="27" y="40" width="10" height="10" rx="3" fill="#ffffff" opacity="0.18"/>
+
+  <!-- Letter H formed by timetable cells -->
+  <!-- Left column -->
+  <rect x="14" y="14" width="10" height="10" rx="3" fill="#ffffff"/>
+  <rect x="14" y="27" width="10" height="10" rx="3" fill="#ffffff"/>
+  <rect x="14" y="40" width="10" height="10" rx="3" fill="#ffffff"/>
+
+  <!-- Crossbar -->
+  <rect x="27" y="27" width="10" height="10" rx="3" fill="#ffffff"/>
+
+  <!-- Right column (bottom & middle) -->
+  <rect x="40" y="27" width="10" height="10" rx="3" fill="#ffffff"/>
+  <rect x="40" y="40" width="10" height="10" rx="3" fill="#ffffff"/>
+
+  <!-- Highlighted smart-slot cell (top-right) with sparkle -->
+  <rect x="40" y="14" width="10" height="10" rx="3" fill="url(#hieMint)"/>
+  <path d="M45 15.8l.85 2.35L48.2 19l-2.35.85L45 22.2l-.85-2.35L41.8 19l2.35-.85z" fill="#ffffff"/>
+</svg>
