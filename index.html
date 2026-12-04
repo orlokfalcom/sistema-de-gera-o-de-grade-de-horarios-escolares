@@ -3,21 +3,21 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="HIE — Horário Inteligente Escolar: ementas BNCC e Técnico SEE-MG, regras administrativas por turno, disponibilidade docente e exportação para Excel.">
+  <meta name="description" content="H.E.I — Horário Escolar Inteligente: planejamento pedagógico nacional (LDB, BNCC, Lei 14.945/2024, SEE-MG), substituto rápido, WhatsApp, calendário .ics e exportação Excel.">
   <meta name="hie-mode" content="browser">
-  <title>HIE | Horário Inteligente Escolar</title>
+  <title>H.E.I | Horário Escolar Inteligente</title>
   <link rel="icon" type="image/svg+xml" href="./static/logo.svg">
   <link rel="stylesheet" href="./static/style.css">
 </head>
 <body>
   <header class="topbar">
-    <button type="button" class="brand" onclick="HIE.goHome()" title="Voltar ao início" aria-label="HIE — Voltar ao início">
+    <button type="button" class="brand" onclick="HIE.goHome()" title="Voltar ao início" aria-label="H.E.I — Voltar ao início">
       <span class="brandmark" aria-hidden="true">
         <img src="./static/logo.svg" alt="" width="40" height="40">
       </span>
       <span>
-        <b>HIE</b>
-        <small id="schoolSubtitle">Horário Inteligente Escolar</small>
+        <b>H.E.I</b>
+        <small id="schoolSubtitle">Horário Escolar Inteligente</small>
       </span>
     </button>
     <div class="top-actions">
@@ -33,13 +33,13 @@
   <main class="wrap">
     <section class="hero">
       <div class="hero-main">
-        <div class="eyebrow">PLANEJAMENTO PEDAGÓGICO • BNCC &amp; TÉCNICO SEE-MG</div>
+        <div class="eyebrow">PLANEJAMENTO PEDAGÓGICO NACIONAL • LDB • BNCC • LEI 14.945/2024 • SEE-MG</div>
         <h1>Organize a escola.<br><em>Otimize cada período.</em></h1>
-        <p>Construa grades equilibradas que respeitam o ritmo cognitivo dos estudantes, agrupam práticas laboratoriais e reduzem janelas dos professores.</p>
+        <p>Pronto para qualquer escola do Brasil (Municipal, Estadual, Federal ou Privada): da Educação Infantil ao Ensino Médio, EJA, Técnico e Tempo Integral.</p>
         <div class="hero-pillars">
-          <span class="pillar-chip"><b>BNCC</b> nos primeiros horários</span>
-          <span class="pillar-chip"><b>Técnico SEE-MG</b> em blocos geminados</span>
-          <span class="pillar-chip"><b>Integral EMTI/EFTI</b> 45h &amp; 35h</span>
+          <span class="pillar-chip"><b>LDB &amp; BNCC</b> 200 dias / 800h–3.000h</span>
+          <span class="pillar-chip"><b>Lei do Piso</b> 1/3 hora-atividade</span>
+          <span class="pillar-chip"><b>Substituto Rápido</b> + WhatsApp &amp; .ics</span>
         </div>
       </div>
       <div class="hero-card">
@@ -69,6 +69,7 @@
       <button class="tab" data-tab="rooms"><span class="tab-ico">◫</span> Salas</button>
       <button class="tab" data-tab="loads"><span class="tab-ico">⊞</span> Cargas</button>
       <button class="tab" data-tab="schedule"><span class="tab-ico">▦</span> Grade</button>
+      <button class="tab" data-tab="tools"><span class="tab-ico">❖</span> Ferramentas BR</button>
       <button class="tab" data-tab="settings"><span class="tab-ico">⚙</span> Configurações</button>
     </nav>
 
@@ -121,7 +122,7 @@
 
       <div class="notice">
         <b>Importante sobre a matriz curricular</b>
-        <p>O HIE não presume uma matriz única para todas as escolas. Cadastre ou importe a ementa/matriz oficial vigente da rede (como resoluções da SEE-MG e BNCC), etapa, ano letivo e curso.</p>
+        <p>O H.E.I não presume uma matriz única para todas as escolas. Cadastre ou importe a ementa/matriz oficial vigente da rede (como resoluções da SEE-MG, LDB e BNCC), etapa, ano letivo e curso.</p>
       </div>
     </section>
 
@@ -133,10 +134,15 @@
           <p>Cadastre ou importe a ementa de cada curso (texto, CSV ou matriz colada) e aplique automaticamente às turmas respeitando as prioridades da BNCC e do Técnico SEE-MG.</p>
         </div>
         <div class="actions">
-          <button class="btn light" type="button" onclick="HIE.fillSeeMgTemplate('emti45')">Modelo EMTI Integral 45h</button>
-          <button class="btn light" type="button" onclick="HIE.fillSeeMgTemplate('efti45')">Modelo EFTI Integral 45h</button>
-          <button class="btn light" type="button" onclick="HIE.fillSeeMgTemplate('tech30')">Modelo Técnico 30h</button>
-          <button class="btn light" type="button" onclick="document.getElementById('importSyllabusFile').click()">Importar arquivo (.txt/.csv)</button>
+          <button class="btn light" type="button" onclick="HIE.fillSeeMgTemplate('nem30')">Novo EM 30h (Lei 14.945)</button>
+          <button class="btn light" type="button" onclick="HIE.fillSeeMgTemplate('ef25')">Fund. Finais 25h (BNCC)</button>
+          <button class="btn light" type="button" onclick="HIE.fillSeeMgTemplate('ef20')">Fund. Iniciais 20h</button>
+          <button class="btn light" type="button" onclick="HIE.fillSeeMgTemplate('eja20')">EJA Médio 20h</button>
+          <button class="btn light" type="button" onclick="HIE.fillSeeMgTemplate('infantil20')">Ed. Infantil 20h</button>
+          <button class="btn light" type="button" onclick="HIE.fillSeeMgTemplate('emti45')">EMTI Integral 45h</button>
+          <button class="btn light" type="button" onclick="HIE.fillSeeMgTemplate('efti45')">EFTI Integral 45h</button>
+          <button class="btn light" type="button" onclick="HIE.fillSeeMgTemplate('tech30')">Técnico 30h</button>
+          <button class="btn light" type="button" onclick="document.getElementById('importSyllabusFile').click()">Importar (.txt/.csv)</button>
           <input id="importSyllabusFile" type="file" accept=".txt,.csv" hidden onchange="HIE.loadSyllabusFile(this.files[0])">
         </div>
       </div>
@@ -192,8 +198,12 @@
           <option value="Integral">Integral</option>
         </select>
         <select name="level" id="classLevel">
-          <option value="Ensino Fundamental">Ensino Fundamental</option>
-          <option value="Ensino Médio" selected>Ensino Médio</option>
+          <option value="Educação Infantil">Educação Infantil</option>
+          <option value="Ensino Fundamental — Anos Iniciais">Ensino Fundamental — Anos Iniciais (1º ao 5º)</option>
+          <option value="Ensino Fundamental">Ensino Fundamental — Anos Finais (6º ao 9º)</option>
+          <option value="Ensino Médio" selected>Ensino Médio (Lei 14.945/2024)</option>
+          <option value="EJA — Ensino Fundamental">EJA — Ensino Fundamental</option>
+          <option value="EJA — Ensino Médio">EJA — Ensino Médio</option>
           <option value="Curso Técnico">Curso Técnico</option>
           <option value="Educação Profissional">Educação Profissional</option>
         </select>
@@ -355,6 +365,8 @@
           </label>
           <button class="btn light" type="button" onclick="HIE.printSchedule()">Imprimir / PDF</button>
           <button class="btn light" type="button" onclick="HIE.exportExcel()">Exportar Excel</button>
+          <button class="btn light" type="button" onclick="HIE.quickShareSchedule('whatsapp')" title="Copiar grade selecionada formatada para WhatsApp">WhatsApp</button>
+          <button class="btn light" type="button" onclick="HIE.quickShareSchedule('ics')" title="Baixar calendário .ics (Google Calendar / Outlook)">Calendário .ics</button>
           <button class="btn primary" type="button" onclick="HIE.generate()">Gerar novamente</button>
         </div>
       </div>
@@ -366,6 +378,96 @@
       <div id="scheduleGrid"></div>
       <div id="teacherAnalytics"></div>
       <div id="scheduleEmpty" class="empty">Ainda não há horários gerados. Cadastre as cargas (ou clique em “Carregar exemplo” na Visão geral) e clique em “Gerar horários”.</div>
+    </section>
+
+    <section id="tools" class="panel">
+      <div class="section-head">
+        <div>
+          <div class="eyebrow">FERRAMENTAS PRÁTICAS PARA TODAS AS ESCOLAS DO BRASIL</div>
+          <h2>Ferramentas Pedagógicas &amp; Legislação (MEC / LDB)</h2>
+          <p>Substituição de professores em tempo real, compartilhamento no WhatsApp, exportação para Google Calendar/Outlook (.ics), auditoria LDB/Novo Ensino Médio e calculadora da Lei do Piso (1/3 hora-atividade).</p>
+        </div>
+      </div>
+
+      <div class="tools-grid">
+        <article class="tool-card">
+          <div class="tool-card-head">
+            <span class="tool-badge">Tempo Real</span>
+            <h3>Substituto Rápido (Falta de Professor)</h3>
+            <p>Selecione o professor ausente e o dia da semana para encontrar instantaneamente docentes livres no mesmo turno/horário, priorizando quem atua na mesma disciplina ou área.</p>
+          </div>
+          <div class="tool-controls">
+            <select id="subTeacherSelect" onchange="HIE.renderSubstitutes()">
+              <option value="">Selecione o professor ausente...</option>
+            </select>
+            <select id="subDaySelect" onchange="HIE.renderSubstitutes()">
+              <option value="0">Segunda-feira</option>
+              <option value="1">Terça-feira</option>
+              <option value="2">Quarta-feira</option>
+              <option value="3">Quinta-feira</option>
+              <option value="4">Sexta-feira</option>
+              <option value="5">Sábado</option>
+            </select>
+            <button type="button" class="btn light small-btn" onclick="HIE.copySubstitutePlan()">Copiar p/ WhatsApp</button>
+          </div>
+          <div id="substitutesResult" class="tool-result"></div>
+        </article>
+
+        <article class="tool-card">
+          <div class="tool-card-head">
+            <span class="tool-badge badge-green">Comunicação &amp; Agenda</span>
+            <h3>WhatsApp &amp; Calendário (.ics)</h3>
+            <p>Envie a grade formatada para grupos de pais, alunos ou professores no WhatsApp, ou gere o arquivo <code>.ics</code> para importar no Google Agenda, Outlook e celular.</p>
+          </div>
+          <div class="tool-controls">
+            <select id="shareKindSelect" onchange="HIE.syncShareEntities()">
+              <option value="class">Por Turma</option>
+              <option value="teacher">Por Professor</option>
+            </select>
+            <select id="shareEntitySelect" onchange="HIE.updateSharePreview()">
+              <option value="">Selecione...</option>
+            </select>
+          </div>
+          <textarea id="sharePreview" class="share-preview" rows="6" readonly placeholder="Gere a grade e selecione uma turma ou professor para visualizar a mensagem pronta para WhatsApp..."></textarea>
+          <div class="actions">
+            <button type="button" class="btn primary small-btn" onclick="HIE.copyWhatsAppShare()">Copiar texto WhatsApp</button>
+            <button type="button" class="btn light small-btn" onclick="HIE.openWhatsAppShare()">Abrir no WhatsApp</button>
+            <button type="button" class="btn light small-btn" onclick="HIE.downloadICS()">Baixar Calendário (.ics)</button>
+          </div>
+        </article>
+
+        <article class="tool-card">
+          <div class="tool-card-head">
+            <span class="tool-badge badge-amber">Lei Federal 11.738/2008 · STF Tema 958</span>
+            <h3>Calculadora 1/3 Hora-Atividade (Lei do Piso)</h3>
+            <p>Calcule o limite legal de regência em sala (máximo <b>2/3</b>) e o mínimo obrigatório de planejamento/extraclasse (<b>1/3</b>) para qualquer rede pública municipal, estadual ou federal.</p>
+          </div>
+          <div class="tool-controls">
+            <label class="mini-field">Jornada semanal (h)
+              <input id="pisoHours" type="number" min="4" max="60" value="40" oninput="HIE.renderPisoCalc()">
+            </label>
+            <label class="mini-field">Duração da aula (min)
+              <input id="pisoLessonMin" type="number" min="30" max="60" value="50" oninput="HIE.renderPisoCalc()">
+            </label>
+          </div>
+          <div class="preset-bar">
+            <button type="button" class="btn light small-btn" onclick="HIE.setPisoPreset(20)">20h</button>
+            <button type="button" class="btn light small-btn" onclick="HIE.setPisoPreset(24)">24h (PEB)</button>
+            <button type="button" class="btn light small-btn" onclick="HIE.setPisoPreset(30)">30h</button>
+            <button type="button" class="btn light small-btn" onclick="HIE.setPisoPreset(40)">40h</button>
+          </div>
+          <div id="pisoCalcResult" class="piso-result"></div>
+        </article>
+
+        <article class="tool-card tool-card-wide">
+          <div class="tool-card-head">
+            <span class="tool-badge badge-indigo">LDB 9.394/1996 &amp; Novo Ensino Médio (Lei 14.945/2024)</span>
+            <h3>Auditoria Automática de Carga Horária Anual (MEC)</h3>
+            <p>Verifica automaticamente se cada turma cadastrada atinge o mínimo anual em horas-relógio exigido pela legislação brasileira (<b>800h</b> Infantil/Fundamental · <b>1.000h/ano</b> e <b>2.400h FGB + 600h Itinerários</b> no Ensino Médio).</p>
+          </div>
+          <div id="ldbAuditTable" class="ldb-audit"></div>
+        </article>
+      </div>
     </section>
 
     <section id="settings" class="panel">
@@ -390,16 +492,56 @@
           <label>Nome da escola
             <input id="schoolName" placeholder="Nome da instituição">
           </label>
-          <label>Dias por semana (SEE-MG: 5 dias)
+          <label>Rede de ensino
+            <select id="networkType">
+              <option value="Rede Pública / LDB Nacional">Rede Pública / LDB Nacional (Qualquer UF)</option>
+              <option value="Rede Municipal (LDB / BNCC)">Rede Municipal (LDB / BNCC)</option>
+              <option value="Rede Estadual (SEE-MG)">Rede Estadual (SEE-MG)</option>
+              <option value="Rede Estadual (Outro Estado)">Rede Estadual (Outro Estado)</option>
+              <option value="Rede Federal (IF / CEFET)">Rede Federal (IF / CEFET)</option>
+              <option value="Rede Privada / Particular">Rede Privada / Particular</option>
+            </select>
+          </label>
+          <label>UF (Estado)
+            <select id="schoolUf">
+              <option value="">Brasil (Geral)</option>
+              <option value="AC">AC</option><option value="AL">AL</option><option value="AP">AP</option><option value="AM">AM</option>
+              <option value="BA">BA</option><option value="CE">CE</option><option value="DF">DF</option><option value="ES">ES</option>
+              <option value="GO">GO</option><option value="MA">MA</option><option value="MT">MT</option><option value="MS">MS</option>
+              <option value="MG">MG</option><option value="PA">PA</option><option value="PB">PB</option><option value="PR">PR</option>
+              <option value="PE">PE</option><option value="PI">PI</option><option value="RJ">RJ</option><option value="RN">RN</option>
+              <option value="RS">RS</option><option value="RO">RO</option><option value="RR">RR</option><option value="SC">SC</option>
+              <option value="SP">SP</option><option value="SE">SE</option><option value="TO">TO</option>
+            </select>
+          </label>
+          <label>Município (opcional)
+            <input id="schoolCity" placeholder="Ex.: Belo Horizonte, São Paulo...">
+          </label>
+          <label>Semanas letivas/ano (LDB: 40)
+            <input id="schoolWeeks" type="number" min="20" max="48" value="40">
+          </label>
+          <label>Dias por semana (LDB: 5 dias)
             <select id="days">
               <option value="5">5 dias (Seg–Sex · 40 semanas)</option>
               <option value="6">6 dias (Seg–Sáb · excepcional)</option>
             </select>
           </label>
-          <label>Aulas/dia padrão (Diurno EM: 6)
+          <label>Aulas/dia padrão
             <input id="periods" type="number" min="4" max="12" value="6">
           </label>
           <button class="btn primary">Salvar configurações</button>
+        </div>
+
+        <div class="subhead">
+          <h3>Perfis Nacionais Prontos (1 clique — qualquer escola do Brasil)</h3>
+          <p>Escolha o perfil da sua rede/modalidade para preencher automaticamente dias, duração dos módulos-aula e pausas (depois clique em <b>Salvar configurações</b>).</p>
+        </div>
+        <div class="preset-bar">
+          <button type="button" class="btn light small-btn" onclick="HIE.applyNationalPreset('ldb_flex')">🇧🇷 Nacional LDB Flexível (Qualquer Escola)</button>
+          <button type="button" class="btn light small-btn" onclick="HIE.applyNationalPreset('nem_2024')">🇧🇷 Novo Ensino Médio (Lei 14.945 · 6 aulas · 50 min)</button>
+          <button type="button" class="btn light small-btn" onclick="HIE.applyNationalPreset('infantil_ef1')">🇧🇷 Infantil / Fund. I (5 aulas · 50 min)</button>
+          <button type="button" class="btn light small-btn" onclick="HIE.applyNationalPreset('eja_noturno')">🇧🇷 EJA Noturno (4 aulas · 45 min)</button>
+          <button type="button" class="btn light small-btn" onclick="HIE.applyNationalPreset('integral_mec')">🇧🇷 Tempo Integral MEC (7h/dia · 7 aulas + Almoço)</button>
         </div>
 
         <div class="subhead">
@@ -572,7 +714,7 @@
     </section>
 
     <footer>
-      <span>HIE • Horário Inteligente Escolar</span>
+      <span>H.E.I • Horário Escolar Inteligente</span>
       <span>Pronto para GitHub Pages · dados salvos localmente no navegador</span>
     </footer>
   </main>
@@ -595,7 +737,7 @@
       <div class="help-drawer-head">
         <div>
           <div class="help-eyebrow">ASSISTENTE INTELIGENTE • TECLA F1</div>
-          <h3 id="helpDrawerTitle">Central de Ajuda &amp; IA do HIE</h3>
+          <h3 id="helpDrawerTitle">Central de Ajuda &amp; IA do H.E.I</h3>
         </div>
         <button type="button" class="modal-close" onclick="HIEHelp.close()" aria-label="Fechar ajuda">✕</button>
       </div>
@@ -620,7 +762,7 @@
         <div id="helpChatMessages" class="help-chat-messages"></div>
 
         <form class="help-ask-form" onsubmit="HIEHelp.submitAsk(event)">
-          <input id="helpAskInput" type="text" placeholder="Pergunte sobre o HIE, conflitos ou regras SEE-MG..." autocomplete="off">
+          <input id="helpAskInput" type="text" placeholder="Pergunte sobre o H.E.I, conflitos ou regras LDB/SEE-MG..." autocomplete="off">
           <button type="submit" class="btn primary small-btn">Enviar</button>
         </form>
 
@@ -630,7 +772,7 @@
             <span id="helpGeminiStatus" class="help-gemini-status">Motor IA Local ativo (100% offline)</span>
           </summary>
           <div class="help-gemini-inner">
-            <small>O HIE já funciona 100% offline com Motor IA Local + Diagnóstico ao Vivo. Opcionalmente, cole uma chave da <b>Gemini API</b> (salva apenas neste navegador) para respostas generativas avançadas.</small>
+            <small>O H.E.I já funciona 100% offline com Motor IA Local + Diagnóstico ao Vivo. Opcionalmente, cole uma chave da <b>Gemini API</b> (salva apenas neste navegador) para respostas generativas avançadas.</small>
             <div class="help-gemini-row">
               <input id="helpGeminiKey" type="password" placeholder="Cole sua GEMINI_API_KEY (opcional)">
               <button type="button" class="btn light small-btn" onclick="HIEHelp.saveGeminiKey()">Salvar chave</button>
@@ -711,6 +853,7 @@
   <script src="./static/engine.js"></script>
   <script src="./static/storage.js"></script>
   <script src="./static/excel.js"></script>
+  <script src="./static/tools.js"></script>
   <script src="./static/app.js"></script>
   <script src="./static/help.js"></script>
 </body>

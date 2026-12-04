@@ -109,7 +109,7 @@
     let mins = match ? Number(match[1]) * 60 + Number(match[2]) : 7 * 60;
     const lessonMin =
       shift === 'Noite'
-        ? Math.max(40, Math.min(60, Number(bell.lesson_minutes_Noite) || Number(bell.lesson_minutes) || 50))
+        ? Math.max(30, Math.min(60, Number(bell.lesson_minutes_Noite) || Number(bell.lesson_minutes) || 50))
         : Math.max(20, Math.min(120, Number(bell.lesson_minutes) || 50));
 
     const fmt = (m) => {

@@ -270,14 +270,24 @@ def parse_shift_rules(raw):
 def validate_class_shift(level, shift, shift_rules):
     rules = parse_shift_rules(shift_rules)
     rule = rules.get(shift, "both")
-    is_fundamental = level == "Ensino Fundamental"
-    is_medio_or_tech = level in ("Ensino Médio", "Curso Técnico", "Educação Profissional")
+    is_fundamental = level in (
+        "Ensino Fundamental",
+        "Ensino Fundamental — Anos Iniciais",
+        "Educação Infantil",
+        "EJA — Ensino Fundamental",
+    )
+    is_medio_or_tech = level in (
+        "Ensino Médio",
+        "EJA — Ensino Médio",
+        "Curso Técnico",
+        "Educação Profissional",
+    )
     if rule == "none":
         return f'O turno "{shift}" está configurado como inativo no perfil administrativo.'
     if rule == "fundamental" and not is_fundamental:
-        return f'O turno "{shift}" permite apenas Ensino Fundamental (regra do perfil administrativo).'
+        return f'O turno "{shift}" permite apenas Educação Infantil / Ensino Fundamental (regra do perfil administrativo).'
     if rule == "medio" and not is_medio_or_tech:
-        return f'O turno "{shift}" permite apenas Ensino Médio (regra do perfil administrativo).'
+        return f'O turno "{shift}" permite apenas Ensino Médio / EJA Médio / Técnico (regra do perfil administrativo).'
     return None
 
 
@@ -285,6 +295,8 @@ SCHEMA = """
 PRAGMA foreign_keys=ON;
 CREATE TABLE IF NOT EXISTS settings (
  id INTEGER PRIMARY KEY CHECK(id=1), school_name TEXT DEFAULT 'Minha Escola',
+ network_type TEXT DEFAULT 'Rede Pública / LDB Nacional', uf TEXT DEFAULT '', city TEXT DEFAULT '',
+ school_weeks INTEGER DEFAULT 40,
  days_per_week INTEGER DEFAULT 5, periods_per_day INTEGER DEFAULT 6,
  see_mg_strict INTEGER DEFAULT 1,
  shift_rules TEXT DEFAULT '{"Manhã":"both","Tarde":"both","Noite":"medio","Integral":"both"}',
@@ -374,6 +386,14 @@ def init_db():
         )
     if "see_mg_strict" not in cols:
         c.execute("ALTER TABLE settings ADD COLUMN see_mg_strict INTEGER DEFAULT 1")
+    if "network_type" not in cols:
+        c.execute("ALTER TABLE settings ADD COLUMN network_type TEXT DEFAULT 'Rede Pública / LDB Nacional'")
+    if "uf" not in cols:
+        c.execute("ALTER TABLE settings ADD COLUMN uf TEXT DEFAULT ''")
+    if "city" not in cols:
+        c.execute("ALTER TABLE settings ADD COLUMN city TEXT DEFAULT ''")
+    if "school_weeks" not in cols:
+        c.execute("ALTER TABLE settings ADD COLUMN school_weeks INTEGER DEFAULT 40")
     tt_cols = [r["name"] for r in c.execute("PRAGMA table_info(timetable)").fetchall()]
     if "locked" not in tt_cols:
         c.execute("ALTER TABLE timetable ADD COLUMN locked INTEGER NOT NULL DEFAULT 0")
@@ -472,9 +492,13 @@ def save_settings():
         if errs:
             return jsonify(error=errs[0], errors=errs), 400
     execute(
-        "UPDATE settings SET school_name=?, days_per_week=?, periods_per_day=?, see_mg_strict=?, shift_rules=?, shift_periods=?, priority_rules=?, bell_schedule=? WHERE id=1",
+        "UPDATE settings SET school_name=?, network_type=?, uf=?, city=?, school_weeks=?, days_per_week=?, periods_per_day=?, see_mg_strict=?, shift_rules=?, shift_periods=?, priority_rules=?, bell_schedule=? WHERE id=1",
         (
             str(d.get("school_name", "Minha Escola")).strip() or "Minha Escola",
+            str(d.get("network_type", "Rede Pública / LDB Nacional")).strip(),
+            str(d.get("uf", "")).strip().upper()[:2],
+            str(d.get("city", "")).strip(),
+            max(20, min(48, int(d.get("school_weeks", 40) or 40))),
             nd,
             np,
             1 if see_mg_strict else 0,

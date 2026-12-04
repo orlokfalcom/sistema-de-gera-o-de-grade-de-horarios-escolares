@@ -46,9 +46,14 @@
   function validateClassShift(level, shift, shiftRules) {
     const rules = normalizeShiftRules(shiftRules);
     const rule = rules[shift] || 'both';
-    const isFundamental = level === 'Ensino Fundamental';
+    const isFundamental =
+      level === 'Ensino Fundamental' ||
+      level === 'Ensino Fundamental — Anos Iniciais' ||
+      level === 'Educação Infantil' ||
+      level === 'EJA — Ensino Fundamental';
     const isMedioOrTech =
       level === 'Ensino Médio' ||
+      level === 'EJA — Ensino Médio' ||
       level === 'Curso Técnico' ||
       level === 'Educação Profissional';
 
@@ -56,10 +61,10 @@
       return `O turno "${shift}" está configurado como inativo no perfil administrativo.`;
     }
     if (rule === 'fundamental' && !isFundamental) {
-      return `O turno "${shift}" permite apenas Ensino Fundamental (regra do perfil administrativo).`;
+      return `O turno "${shift}" permite apenas Educação Infantil / Ensino Fundamental (regra do perfil administrativo).`;
     }
     if (rule === 'medio' && !isMedioOrTech) {
-      return `O turno "${shift}" permite apenas Ensino Médio (regra do perfil administrativo).`;
+      return `O turno "${shift}" permite apenas Ensino Médio / EJA Médio / Técnico (regra do perfil administrativo).`;
     }
     return null;
   }
@@ -302,6 +307,10 @@
       settings: {
         id: 1,
         school_name: 'Minha Escola',
+        network_type: 'Rede Pública / LDB Nacional',
+        uf: '',
+        city: '',
+        school_weeks: 40,
         days_per_week: 5,
         periods_per_day: 6,
         see_mg_strict: true,
@@ -461,6 +470,10 @@
       const periodsPerDay = Math.max(1, Math.min(12, Number(payload.periods_per_day) || 6));
       const clean = {
         school_name: String(payload.school_name || 'Minha Escola').trim() || 'Minha Escola',
+        network_type: String(payload.network_type || 'Rede Pública / LDB Nacional').trim(),
+        uf: String(payload.uf || '').trim().toUpperCase().slice(0, 2),
+        city: String(payload.city || '').trim(),
+        school_weeks: Math.max(20, Math.min(48, Number(payload.school_weeks) || 40)),
         days_per_week: Math.max(1, Math.min(6, Number(payload.days_per_week) || 5)),
         periods_per_day: periodsPerDay,
         see_mg_strict: payload.see_mg_strict !== false,
@@ -1026,7 +1039,7 @@
       const text = await file.text();
       const parsed = JSON.parse(text);
       if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.classes)) {
-        throw new Error('Arquivo JSON inválido para o HIE.');
+        throw new Error('Arquivo JSON inválido para o H.E.I.');
       }
       saveLocal({ ...createEmptyState(), ...parsed });
       return { ok: true, message: 'Backup JSON restaurado com sucesso.' };

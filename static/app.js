@@ -131,7 +131,9 @@
 
     const schoolSubtitle = document.getElementById('schoolSubtitle');
     if (schoolSubtitle) {
-      schoolSubtitle.textContent = DATA.settings.school_name || 'Horário Inteligente Escolar';
+      const loc = [DATA.settings.city, DATA.settings.uf].filter(Boolean).join('/');
+      const baseName = DATA.settings.school_name || 'Horário Escolar Inteligente';
+      schoolSubtitle.textContent = loc ? `${baseName} · ${loc}` : baseName;
     }
     const modeBadge = document.getElementById('modeStatus');
     if (modeBadge) {
@@ -175,8 +177,17 @@
     renderPedagogyStepper();
     renderHealthPanel();
     renderShiftSummary();
+    renderToolsPanel();
 
     document.getElementById('schoolName').value = DATA.settings.school_name || '';
+    const netEl = document.getElementById('networkType');
+    if (netEl) netEl.value = DATA.settings.network_type || 'Rede Pública / LDB Nacional';
+    const ufEl = document.getElementById('schoolUf');
+    if (ufEl) ufEl.value = DATA.settings.uf || '';
+    const cityEl = document.getElementById('schoolCity');
+    if (cityEl) cityEl.value = DATA.settings.city || '';
+    const weeksEl = document.getElementById('schoolWeeks');
+    if (weeksEl) weeksEl.value = String(DATA.settings.school_weeks || 40);
     document.getElementById('days').value = String(nd);
     document.getElementById('periods').value = String(np);
 
@@ -772,7 +783,7 @@
       return;
     }
 
-    const schoolName = DATA.settings.school_name || 'Horário Inteligente Escolar';
+    const schoolName = DATA.settings.school_name || 'Horário Escolar Inteligente';
 
     el.innerHTML = entities
       .map((entity) => {
@@ -933,6 +944,28 @@
       </div>`;
   }
 
+  function renderToolsPanel() {
+    if (!DATA || !window.HIETools) return;
+    const subTeacherSel = document.getElementById('subTeacherSelect');
+    if (subTeacherSel) {
+      const prev = subTeacherSel.value;
+      subTeacherSel.innerHTML =
+        '<option value="">Selecione o professor ausente...</option>' +
+        DATA.teachers.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join('');
+      if (prev && DATA.teachers.some((t) => String(t.id) === prev)) {
+        subTeacherSel.value = prev;
+      }
+    }
+    const pisoLesson = document.getElementById('pisoLessonMin');
+    if (pisoLesson && !pisoLesson.dataset.userEdited) {
+      pisoLesson.value = String(DATA.settings?.bell_schedule?.lesson_minutes || 50);
+    }
+    HIE.syncShareEntities();
+    HIE.renderSubstitutes();
+    HIE.renderPisoCalc();
+    HIE.renderLdbAudit();
+  }
+
   function renderShiftSummary() {
     const el = document.getElementById('shiftSummary');
     if (!el || !DATA) return;
@@ -968,10 +1001,14 @@
       : window.HIEStore.SHIFT_RULE_LABELS[rule];
 
     const allOptions = [
-      { value: 'Ensino Fundamental', group: 'fundamental' },
-      { value: 'Ensino Médio', group: 'medio' },
-      { value: 'Curso Técnico', group: 'medio' },
-      { value: 'Educação Profissional', group: 'medio' }
+      { value: 'Educação Infantil', label: 'Educação Infantil', group: 'fundamental' },
+      { value: 'Ensino Fundamental — Anos Iniciais', label: 'Ensino Fundamental — Anos Iniciais (1º ao 5º)', group: 'fundamental' },
+      { value: 'Ensino Fundamental', label: 'Ensino Fundamental — Anos Finais (6º ao 9º)', group: 'fundamental' },
+      { value: 'Ensino Médio', label: 'Ensino Médio (Lei 14.945/2024)', group: 'medio' },
+      { value: 'EJA — Ensino Fundamental', label: 'EJA — Ensino Fundamental', group: 'fundamental' },
+      { value: 'EJA — Ensino Médio', label: 'EJA — Ensino Médio', group: 'medio' },
+      { value: 'Curso Técnico', label: 'Curso Técnico', group: 'medio' },
+      { value: 'Educação Profissional', label: 'Educação Profissional', group: 'medio' }
     ];
 
     const allowed = allOptions.filter((opt) => {
@@ -990,7 +1027,7 @@
       levelEl.disabled = false;
       if (btnEl) btnEl.disabled = false;
       levelEl.innerHTML = allowed
-        .map((opt) => `<option value="${opt.value}">${opt.value}</option>`)
+        .map((opt) => `<option value="${opt.value}">${opt.label}</option>`)
         .join('');
       if (allowed.some((opt) => opt.value === prev)) {
         levelEl.value = prev;
@@ -1030,7 +1067,16 @@
         </label>
         <label>Etapa
           <select name="level">
-            ${['Ensino Fundamental', 'Ensino Médio', 'Curso Técnico', 'Educação Profissional']
+            ${[
+              'Educação Infantil',
+              'Ensino Fundamental — Anos Iniciais',
+              'Ensino Fundamental',
+              'Ensino Médio',
+              'EJA — Ensino Fundamental',
+              'EJA — Ensino Médio',
+              'Curso Técnico',
+              'Educação Profissional'
+            ]
               .map((lv) => `<option value="${lv}" ${item.level === lv ? 'selected' : ''}>${lv}</option>`)
               .join('')}
           </select>
@@ -1374,6 +1420,92 @@
       }
     },
 
+    applyNationalPreset(preset = 'ldb_flex') {
+      const setV = (id, v) => {
+        const el = document.getElementById(id);
+        if (el) el.value = String(v);
+      };
+      const chk = document.getElementById('seeMgStrict');
+      if (chk) chk.checked = false;
+
+      setV('days', 5);
+      setV('schoolWeeks', 40);
+      setV('bellStartManha', '07:00');
+      setV('bellStartTarde', '13:00');
+      setV('bellStartNoite', '19:00');
+      setV('bellStartIntegral', '07:00');
+
+      let desc = 'Padrão Nacional LDB (Flexível)';
+      if (preset === 'nem_2024') {
+        setV('networkType', 'Rede Pública / LDB Nacional');
+        setV('periods', 6);
+        setV('shiftRule_Manhã', 'medio');
+        setV('shiftRule_Tarde', 'medio');
+        setV('shiftRule_Noite', 'medio');
+        setV('shiftRule_Integral', 'both');
+        setV('shiftPeriods_Manhã', 6);
+        setV('shiftPeriods_Tarde', 6);
+        setV('shiftPeriods_Noite', 5);
+        setV('shiftPeriods_Integral', 9);
+        setV('bellLessonMin', 50);
+        setV('bellLessonMinNoite', 45);
+        setV('bellBreakAfter', 3);
+        setV('bellBreakMin', 20);
+        desc = 'Novo Ensino Médio (Lei 14.945/2024 · 6 aulas · 50 min)';
+      } else if (preset === 'infantil_ef1') {
+        setV('networkType', 'Rede Municipal (LDB / BNCC)');
+        setV('periods', 5);
+        setV('shiftRule_Manhã', 'fundamental');
+        setV('shiftRule_Tarde', 'fundamental');
+        setV('shiftRule_Noite', 'none');
+        setV('shiftRule_Integral', 'fundamental');
+        setV('shiftPeriods_Manhã', 5);
+        setV('shiftPeriods_Tarde', 5);
+        setV('shiftPeriods_Integral', 7);
+        setV('bellLessonMin', 50);
+        setV('bellBreakAfter', 3);
+        setV('bellBreakMin', 20);
+        desc = 'Educação Infantil & Fundamental I (5 aulas · 50 min)';
+      } else if (preset === 'eja_noturno') {
+        setV('networkType', 'Rede Pública / LDB Nacional');
+        setV('periods', 4);
+        setV('shiftRule_Noite', 'both');
+        setV('shiftPeriods_Noite', 4);
+        setV('bellLessonMinNoite', 45);
+        setV('bellNightBreakAfter', 2);
+        setV('bellNightBreakMin', 15);
+        desc = 'EJA Noturno Nacional (4 aulas · 45 min)';
+      } else if (preset === 'integral_mec') {
+        setV('networkType', 'Rede Pública / LDB Nacional');
+        setV('periods', 7);
+        setV('shiftRule_Integral', 'both');
+        setV('shiftPeriods_Integral', 7);
+        setV('bellLessonMin', 50);
+        setV('bellIntB1After', 2);
+        setV('bellIntB1Min', 15);
+        setV('bellIntLunchAfter', 4);
+        setV('bellIntLunchMin', 70);
+        setV('bellIntB2After', 0);
+        setV('bellIntB2Min', 0);
+        desc = 'Tempo Integral MEC (7h/dia · 7 aulas + Almoço)';
+      } else {
+        setV('networkType', 'Rede Pública / LDB Nacional');
+        setV('periods', 6);
+        setV('shiftRule_Manhã', 'both');
+        setV('shiftRule_Tarde', 'both');
+        setV('shiftRule_Noite', 'both');
+        setV('shiftRule_Integral', 'both');
+        setV('shiftPeriods_Manhã', 6);
+        setV('shiftPeriods_Tarde', 6);
+        setV('shiftPeriods_Noite', 4);
+        setV('shiftPeriods_Integral', 9);
+        setV('bellLessonMin', 50);
+        setV('bellLessonMinNoite', 45);
+      }
+
+      toast(`Perfil aplicado: ${desc}. Clique em "Salvar configurações".`);
+    },
+
     applySeeMgPreset(preset = 'integral9') {
       const setV = (id, v) => {
         const el = document.getElementById(id);
@@ -1426,6 +1558,96 @@
     },
 
     fillSeeMgTemplate(kind = 'emti45') {
+      if (kind === 'nem30') {
+        document.getElementById('sylName').value = 'Novo Ensino Médio — Lei 14.945/2024 (30h/sem · 1.000h/ano)';
+        document.getElementById('sylModality').value = 'Ensino Médio BNCC';
+        document.getElementById('sylDesc').value = 'Lei 14.945/2024: 24 aulas/sem FGB (2.400h/3 anos) + 6 aulas/sem Itinerários Formativos (600h/3 anos)';
+        document.getElementById('sylRawText').value = [
+          'Língua Portuguesa; 4; BNCC',
+          'Matemática; 4; BNCC',
+          'Língua Inglesa; 2; BNCC',
+          'Arte; 1; BNCC',
+          'Educação Física; 1; BNCC; Quadra',
+          'Biologia; 2; BNCC; Laboratório de Ciências',
+          'Física; 2; BNCC; Laboratório de Ciências',
+          'Química; 2; BNCC; Laboratório de Ciências',
+          'História; 2; BNCC',
+          'Geografia; 2; BNCC',
+          'Filosofia; 1; BNCC',
+          'Sociologia; 1; BNCC',
+          'Projeto de Vida; 2; Itinerário Formativo',
+          'Aprofundamento de Área (Itinerário); 2; Itinerário Formativo',
+          'Eletiva / Pesquisa e Prática; 2; Eletiva'
+        ].join('\n');
+        toast('Matriz Novo Ensino Médio (Lei 14.945/2024 · 30 aulas/sem) preenchida!');
+        return;
+      }
+      if (kind === 'ef25') {
+        document.getElementById('sylName').value = 'Ensino Fundamental Anos Finais — BNCC Nacional (25h/sem)';
+        document.getElementById('sylModality').value = 'Ensino Fundamental BNCC';
+        document.getElementById('sylDesc').value = 'LDB Art. 24: 5 aulas/dia · 25 aulas/sem · 833h/ano (mín. 800h)';
+        document.getElementById('sylRawText').value = [
+          'Língua Portuguesa; 5; BNCC',
+          'Matemática; 5; BNCC',
+          'Ciências; 3; BNCC; Laboratório de Ciências',
+          'História; 3; BNCC',
+          'Geografia; 3; BNCC',
+          'Língua Inglesa; 2; BNCC',
+          'Arte; 1; BNCC',
+          'Educação Física; 2; BNCC; Quadra',
+          'Ensino Religioso; 1; BNCC'
+        ].join('\n');
+        toast('Matriz Fundamental Anos Finais (25 aulas/sem · BNCC) preenchida!');
+        return;
+      }
+      if (kind === 'ef20') {
+        document.getElementById('sylName').value = 'Ensino Fundamental Anos Iniciais (1º ao 5º) — BNCC (20h/sem)';
+        document.getElementById('sylModality').value = 'Ensino Fundamental BNCC';
+        document.getElementById('sylDesc').value = 'LDB Art. 24 e 34: 4h/dia · 20 aulas/sem · 800h/ano';
+        document.getElementById('sylRawText').value = [
+          'Língua Portuguesa e Alfabetização; 6; BNCC',
+          'Matemática; 5; BNCC',
+          'Ciências; 2; BNCC',
+          'História; 2; BNCC',
+          'Geografia; 2; BNCC',
+          'Arte; 1; BNCC',
+          'Educação Física; 2; BNCC; Quadra'
+        ].join('\n');
+        toast('Matriz Fundamental Anos Iniciais (20 aulas/sem · BNCC) preenchida!');
+        return;
+      }
+      if (kind === 'eja20') {
+        document.getElementById('sylName').value = 'EJA Ensino Médio Noturno — Diretrizes MEC (20h/sem)';
+        document.getElementById('sylModality').value = 'Ensino Médio BNCC';
+        document.getElementById('sylDesc').value = 'EJA Noturno: 4 aulas/dia (45 min) · 20 aulas/sem · 1.200h totais';
+        document.getElementById('sylRawText').value = [
+          'Língua Portuguesa; 4; BNCC',
+          'Matemática; 4; BNCC',
+          'Língua Inglesa; 1; BNCC',
+          'Biologia; 2; BNCC',
+          'Física; 2; BNCC',
+          'Química; 2; BNCC',
+          'História; 2; BNCC',
+          'Geografia; 2; BNCC',
+          'Filosofia / Sociologia; 1; BNCC'
+        ].join('\n');
+        toast('Matriz EJA Noturno (20 aulas/sem) preenchida!');
+        return;
+      }
+      if (kind === 'infantil20') {
+        document.getElementById('sylName').value = 'Educação Infantil — Campos de Experiência BNCC (20h/sem)';
+        document.getElementById('sylModality').value = 'Ensino Fundamental BNCC';
+        document.getElementById('sylDesc').value = 'LDB Art. 31: 5 Campos de Experiência BNCC · mín. 800h/ano (4h/dia)';
+        document.getElementById('sylRawText').value = [
+          'O Eu, o Outro e o Nós; 4; BNCC',
+          'Corpo, Gestos e Movimentos; 4; BNCC; Quadra',
+          'Traços, Sons, Cores e Formas; 4; BNCC',
+          'Escuta, Fala, Pensamento e Imaginação; 4; BNCC',
+          'Espaços, Tempos, Quantidades e Relações; 4; BNCC'
+        ].join('\n');
+        toast('Matriz Educação Infantil (Campos de Experiência BNCC) preenchida!');
+        return;
+      }
       if (kind === 'emti45') {
         document.getElementById('sylName').value = 'EMTI Profissional Desenvolvimento de Sistemas — 45h (SEE-MG)';
         document.getElementById('sylModality').value = 'EMTI Profissional SEE-MG (Integral 45h)';
@@ -1571,6 +1793,10 @@
         };
         await window.HIEStore.saveSettings({
           school_name: document.getElementById('schoolName').value,
+          network_type: document.getElementById('networkType')?.value || 'Rede Pública / LDB Nacional',
+          uf: document.getElementById('schoolUf')?.value || '',
+          city: document.getElementById('schoolCity')?.value || '',
+          school_weeks: Number(document.getElementById('schoolWeeks')?.value) || 40,
           days_per_week: document.getElementById('days').value,
           periods_per_day: document.getElementById('periods').value,
           see_mg_strict: document.getElementById('seeMgStrict')?.checked !== false,
@@ -1580,6 +1806,7 @@
           bell_schedule
         });
         await refresh();
+        HIE.goHome();
         toast('Configurações, horários e regras salvas.');
       } catch (err) {
         toast(err.message, true);
@@ -1620,6 +1847,246 @@
         return;
       }
       window.print();
+    },
+
+    // ===== Ferramentas Nacionais (Substituto Rápido, WhatsApp, .ics, LDB & Piso) =====
+    renderSubstitutes() {
+      const el = document.getElementById('substitutesResult');
+      const teacherId = document.getElementById('subTeacherSelect')?.value;
+      const day = Number(document.getElementById('subDaySelect')?.value || 0);
+      if (!el || !DATA || !window.HIETools) return;
+
+      if (!DATA.timetable.length) {
+        el.innerHTML = '<div class="empty">Gere a grade de horários primeiro para consultar substitutos disponíveis.</div>';
+        return;
+      }
+      if (!teacherId) {
+        el.innerHTML = '<div class="empty">Selecione acima o professor ausente e o dia da semana.</div>';
+        return;
+      }
+
+      const items = window.HIETools.findSubstitutes(DATA, teacherId, day);
+      if (!items.length) {
+        el.innerHTML = '<div class="empty">Este professor não possui aulas agendadas neste dia.</div>';
+        return;
+      }
+
+      el.innerHTML = items
+        .map((it) => {
+          const candsHtml = it.candidates.length
+            ? it.candidates
+                .slice(0, 5)
+                .map((c) => {
+                  const tag = c.teachesSameSubject
+                    ? '<span class="badge ok">Mesma disciplina</span>'
+                    : c.teachesSameArea
+                    ? '<span class="badge">Mesma área</span>'
+                    : c.sameBandToday
+                    ? '<span class="badge">Já está no turno</span>'
+                    : '';
+                  return `<div class="sub-cand"><b>${esc(c.teacher_name)}</b> ${tag} <small>(${c.load}/${c.max_weekly}a)</small></div>`;
+                })
+                .join('')
+            : '<div class="sub-none">Nenhum docente livre neste horário.</div>';
+
+          return `
+            <div class="sub-slot-card">
+              <div class="sub-slot-head">
+                <b>${it.lesson.period + 1}ª aula (${esc(it.timeLabel)}) · ${esc(it.lesson.class_name)}</b>
+                <span class="badge">${esc(it.shift)} · ${esc(it.lesson.subject_name)}</span>
+              </div>
+              <div class="sub-cands">${candsHtml}</div>
+            </div>`;
+        })
+        .join('');
+    },
+
+    async copySubstitutePlan() {
+      const teacherId = document.getElementById('subTeacherSelect')?.value;
+      const day = Number(document.getElementById('subDaySelect')?.value || 0);
+      if (!teacherId) {
+        toast('Selecione o professor ausente primeiro.', true);
+        return;
+      }
+      const text = window.HIETools.buildSubstituteWhatsAppText(DATA, teacherId, day);
+      if (!text) {
+        toast('Nenhuma aula encontrada para gerar a escala de substituição.', true);
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(text);
+        toast('Escala de substituição copiada para colar no WhatsApp!');
+      } catch {
+        toast('Não foi possível copiar automaticamente. Selecione o texto manualmente.', true);
+      }
+    },
+
+    syncShareEntities() {
+      const kind = document.getElementById('shareKindSelect')?.value || 'class';
+      const sel = document.getElementById('shareEntitySelect');
+      if (!sel || !DATA) return;
+      const list = kind === 'class' ? DATA.classes : DATA.teachers;
+      const prev = sel.value;
+      sel.innerHTML =
+        `<option value="">Selecione ${kind === 'class' ? 'a turma' : 'o professor'}...</option>` +
+        list.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('');
+      if (prev && list.some((x) => String(x.id) === prev)) {
+        sel.value = prev;
+      } else if (list.length) {
+        sel.value = String(list[0].id);
+      }
+      HIE.updateSharePreview();
+    },
+
+    updateSharePreview() {
+      const kind = document.getElementById('shareKindSelect')?.value || 'class';
+      const id = document.getElementById('shareEntitySelect')?.value;
+      const preview = document.getElementById('sharePreview');
+      if (!preview || !DATA || !window.HIETools) return;
+      preview.value = id ? window.HIETools.buildWhatsAppText(DATA, kind, id) : '';
+    },
+
+    async copyWhatsAppShare() {
+      const text = document.getElementById('sharePreview')?.value?.trim();
+      if (!text) {
+        toast('Gere a grade e selecione uma turma ou professor.', true);
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(text);
+        toast('Grade formatada copiada! Cole diretamente no WhatsApp.');
+      } catch {
+        toast('Não foi possível acessar a área de transferência.', true);
+      }
+    },
+
+    openWhatsAppShare() {
+      const text = document.getElementById('sharePreview')?.value?.trim();
+      if (!text) {
+        toast('Gere a grade e selecione uma turma ou professor.', true);
+        return;
+      }
+      window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
+    },
+
+    downloadICS() {
+      const kind = document.getElementById('shareKindSelect')?.value || 'class';
+      const id = document.getElementById('shareEntitySelect')?.value;
+      try {
+        window.HIETools.exportICS(DATA, kind, id);
+        toast('Arquivo .ics baixado! Importe no Google Agenda, Outlook ou celular.');
+      } catch (err) {
+        toast(err.message, true);
+      }
+    },
+
+    async quickShareSchedule(mode) {
+      if (!DATA || !DATA.timetable.length) {
+        toast('Gere os horários primeiro.', true);
+        return;
+      }
+      const kind = scheduleView === 'teacher' ? 'teacher' : 'class';
+      let id = document.getElementById('scheduleFilter')?.value;
+      if (!id) {
+        const list = kind === 'teacher' ? DATA.teachers : DATA.classes;
+        if (!list.length) {
+          toast('Nenhum registro encontrado.', true);
+          return;
+        }
+        id = String(list[0].id);
+      }
+      if (mode === 'ics') {
+        try {
+          window.HIETools.exportICS(DATA, kind, id);
+          toast('Calendário .ics exportado com sucesso!');
+        } catch (err) {
+          toast(err.message, true);
+        }
+        return;
+      }
+      const text = window.HIETools.buildWhatsAppText(DATA, kind, id);
+      if (!text) {
+        toast('Selecione uma turma ou professor no filtro da grade.', true);
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(text);
+        toast('Grade copiada para WhatsApp! (Dica: use o filtro ao lado para escolher outra turma/professor.)');
+      } catch {
+        tab('tools');
+        toast('Abra a aba Ferramentas BR para copiar ou enviar pelo WhatsApp.');
+      }
+    },
+
+    setPisoPreset(hours) {
+      const el = document.getElementById('pisoHours');
+      if (el) el.value = String(hours);
+      HIE.renderPisoCalc();
+    },
+
+    renderPisoCalc() {
+      const el = document.getElementById('pisoCalcResult');
+      if (!el || !window.HIETools) return;
+      const hours = Number(document.getElementById('pisoHours')?.value) || 40;
+      const modEl = document.getElementById('pisoLessonMin');
+      if (modEl && document.activeElement === modEl) modEl.dataset.userEdited = '1';
+      const modMin = Number(modEl?.value) || 50;
+      const res = window.HIETools.computePisoLei11738(hours, modMin);
+      el.innerHTML = `
+        <div class="piso-kpis">
+          <div class="piso-kpi">
+            <small>Máx. Regência em Sala (2/3)</small>
+            <strong>${res.maxLessons} aulas/sem</strong>
+            <span>${res.maxRegencyHours}h relógio (${res.modMin} min/aula)</span>
+          </div>
+          <div class="piso-kpi piso-kpi-green">
+            <small>Mín. Hora-Atividade (1/3)</small>
+            <strong>${res.minExtraHours}h/sem</strong>
+            <span>${res.extraMinutes} min para planejamento e correções</span>
+          </div>
+        </div>`;
+    },
+
+    renderLdbAudit() {
+      const el = document.getElementById('ldbAuditTable');
+      if (!el || !DATA || !window.HIETools) return;
+      const rows = window.HIETools.computeLdbCompliance(DATA);
+      if (!rows.length) {
+        el.innerHTML = '<div class="empty">Cadastre turmas e cargas horárias para auditar automaticamente a conformidade LDB/MEC.</div>';
+        return;
+      }
+      el.innerHTML = `
+        <div class="schedule-wrap">
+          <table class="ldb-table">
+            <thead>
+              <tr>
+                <th>Turma</th>
+                <th>Etapa / Turno</th>
+                <th>Aulas/sem</th>
+                <th>Horas anuais (${rows[0].weeks} sem.)</th>
+                <th>FGB / Flexível</th>
+                <th>Status LDB / MEC</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rows
+                .map(
+                  (r) => `
+                <tr>
+                  <td><b>${esc(r.class_name)}</b></td>
+                  <td>${esc(r.level)} · ${esc(r.shift)} (${r.lessonMin} min)</td>
+                  <td>${r.totalLessons} aulas</td>
+                  <td><b>${r.annualHours}h</b> <small>(mín. ${r.minAnnualHours}h)</small></td>
+                  <td>${r.fgbAnnualHours}h FGB · ${r.flexAnnualHours}h Flex.</td>
+                  <td><span class="badge ${r.ok ? 'ok' : 'danger'}" title="${esc(r.ruleRef)}">${
+                    r.ok ? '✓ Atende LDB' : `⚠ Faltam ${r.minAnnualHours - r.annualHours}h`
+                  }</span></td>
+                </tr>`
+                )
+                .join('')}
+            </tbody>
+          </table>
+        </div>`;
     },
 
     async loadDemo() {

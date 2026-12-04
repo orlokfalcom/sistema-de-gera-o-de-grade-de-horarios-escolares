@@ -34,7 +34,7 @@
     'de', 'da', 'do', 'das', 'dos', 'em', 'no', 'na', 'nos', 'nas', 'um', 'uma', 'uns', 'umas',
     'para', 'por', 'com', 'sem', 'que', 'qual', 'quais', 'como', 'onde', 'quando', 'porque',
     'eu', 'voce', 'ele', 'ela', 'isso', 'este', 'esta', 'aqui', 'ali', 'mais', 'menos', 'muito',
-    'fazer', 'posso', 'quero', 'preciso', 'sistema', 'hie', 'ajuda', 'favor', 'ola', 'oi'
+    'fazer', 'posso', 'quero', 'preciso', 'sistema', 'hie', 'hei', 'ajuda', 'favor', 'ola', 'oi'
   ]);
 
   function cleanTokens(text) {
@@ -45,10 +45,10 @@
   const KNOWLEDGE_BASE = [
     {
       id: 'getting_started',
-      title: 'Primeiros passos no HIE',
+      title: 'Primeiros passos no H.E.I',
       keywords: ['comecar', 'inicio', 'passo', 'usar', 'funciona', 'fluxo', 'tutorial', 'guia', 'novo', 'exemplo'],
       answer:
-        'Para montar o horário da escola no HIE, siga 4 passos rápidos:\n' +
+        'Para montar o horário da escola no H.E.I (Horário Escolar Inteligente), siga 4 passos rápidos:\n' +
         '1. **Configurações**: verifique as regras da SEE-MG, turnos ativos e horários das aulas.\n' +
         '2. **Ementas ou Cadastros**: cadastre Turmas, Disciplinas, Professores e Salas (ou importe via Excel / Ementa SEE-MG).\n' +
         '3. **Cargas horárias**: vincule cada disciplina da turma a um professor e defina a quantidade semanal de aulas.\n' +
@@ -63,7 +63,7 @@
       title: 'Tempo Integral SEE-MG (EMTI e EFTI)',
       keywords: ['integral', 'emti', 'efti', '45', '35', '9', '7', 'almoco', 'almoço', 'pedagogico', 'integradoras', 'tempo'],
       answer:
-        'O HIE é compatível com o **Tempo Integral SEE-MG (Resoluções SEE nº 5.314/2026 e nº 5.327/2026)**:\n' +
+        'O H.E.I é compatível com o **Tempo Integral SEE-MG (Resoluções SEE nº 5.314/2026 e nº 5.327/2026)**:\n' +
         '• **Oferta configurável no Integral**: escolha em *Configurações* entre **Apenas Médio (EMTI)**, **Apenas Fundamental (EFTI)**, **Fundamental e Médio** ou **Turno inativo**.\n' +
         '• **9 módulos-aula/dia (45 aulas/sem · 1.500h/ano)** ou **7 módulos-aula/dia (35 aulas/sem)** com módulo-aula de **50 minutos**.\n' +
         '• **3 pausas automáticas**: 1º Intervalo (Manhã, 15–20 min), **Almoço Pedagógico obrigatório** (60–80 min) e 2º Intervalo (Tarde, 15–20 min).\n' +
@@ -78,7 +78,7 @@
       title: 'Regras oficiais SEE-MG (todos os turnos)',
       keywords: ['regra', 'regras', 'seemg', 'see', 'mg', 'resolucao', 'resolução', 'minuto', 'minutos', '50', '45', 'noturno', 'noite', 'fundamental', 'medio', 'conformidade'],
       answer:
-        'Com a **Conformidade SEE-MG** ativa em Configurações, o HIE garante automaticamente:\n' +
+        'Com a **Conformidade SEE-MG** ativa em Configurações, o H.E.I garante automaticamente:\n' +
         '• **Calendário**: 5 dias letivos semanais (Seg–Sex · 40 semanas = 200 dias letivos).\n' +
         '• **Módulo-aula**: 50 min no Diurno/Integral; 50 ou 45 min no Noturno.\n' +
         '• **Ensino Fundamental Regular (Manhã/Tarde)**: 5 módulos-aula/dia (25 aulas/sem).\n' +
@@ -146,7 +146,7 @@
       title: 'Resolver conflitos e erros ao gerar',
       keywords: ['erro', 'conflito', 'nao gera', 'não gera', 'falha', 'impossivel', 'impossível', 'bloqueio', 'pendencia', 'pendência', 'diagnostico', 'diagnóstico', 'sem professor'],
       answer:
-        'Quando o HIE não consegue gerar a grade, as causas mais comuns são:\n' +
+        'Quando o H.E.I não consegue gerar a grade, as causas mais comuns são:\n' +
         '1. **Cargas sem professor** atribuído.\n' +
         '2. **Professor sobrecarregado** (aulas atribuídas acima do limite semanal ou dos períodos disponíveis).\n' +
         '3. **Turma com mais aulas que o limite do turno** (ex.: 32 aulas em turno de 30).\n' +
@@ -191,6 +191,10 @@
     schedule: {
       name: 'Grade de horários',
       tip: 'Alterne entre **Por Turma**, **Por Professor** e **Por Sala**. Na visão Por Turma, arraste ou clique para mover/trocar aulas e use o cadeado **🔒** para fixar horários.'
+    },
+    tools: {
+      name: 'Ferramentas BR',
+      tip: 'Use o **Substituto Rápido** para cobrir faltas em tempo real, compartilhe horários formatados no **WhatsApp**, exporte calendários **.ics** (Google/Outlook) e confira a conformidade **LDB / Lei 14.945 / Lei do Piso (1/3 hora-atividade)**.'
     },
     settings: {
       name: 'Configurações',
@@ -322,7 +326,7 @@
       : 'Sem dados carregados.';
 
     const systemPrompt =
-      'Você é o Assistente IA oficial do HIE (Horário Inteligente Escolar), especializado em organização escolar da SEE-MG (EMTI/EFTI 9 ou 7 aulas/dia, módulo-aula 50 min, Almoço Pedagógico 60-80 min, PEB 16/24/32 aulas, BNCC e Técnico SEE-MG). ' +
+      'Você é o Assistente IA oficial do H.E.I (Horário Escolar Inteligente), especializado em organização escolar no Brasil (LDB 9.394/1996, Novo Ensino Médio Lei 14.945/2024, Lei do Piso 11.738/2008, BNCC e SEE-MG). ' +
       'Responda em português do Brasil, de forma objetiva, prática e passo a passo (máximo 140 palavras). ' +
       `Contexto atual do usuário — Aba aberta: ${tabInfo}. Estado da escola: ${summary}`;
 
@@ -395,7 +399,7 @@
     if (bestDoc && bestScore >= 2.5) {
       chatHistory.push({
         role: 'ai',
-        badge: 'Motor IA HIE',
+        badge: 'Motor IA H.E.I',
         text: `**${bestDoc.title}**\n${bestDoc.answer}`,
         actions: bestDoc.actions || []
       });
@@ -404,7 +408,7 @@
       const ctx = TAB_CONTEXT_TIPS[activeTab] || TAB_CONTEXT_TIPS.overview;
       chatHistory.push({
         role: 'ai',
-        badge: 'Motor IA HIE',
+        badge: 'Motor IA H.E.I',
         text:
           `Você está na aba **${ctx.name}**. ${ctx.tip}\n\n` +
           'Posso ajudar com **Tempo Integral SEE-MG (45h/35h)**, **regras de módulo-aula e PEB**, **mover/travar aulas na grade**, **Excel/PDF** ou **analisar pendências da sua escola**. Experimente clicar em uma das sugestões abaixo!',
@@ -480,9 +484,9 @@
       const ctx = TAB_CONTEXT_TIPS[activeTab] || TAB_CONTEXT_TIPS.overview;
       chatHistory.push({
         role: 'ai',
-        badge: 'Assistente IA · HIE',
+        badge: 'Assistente IA · H.E.I',
         text:
-          `Olá! Sou o **Assistente IA do HIE** (atalho **F1**). Você está em **${ctx.name}**.\n` +
+          `Olá! Sou o **Assistente IA do H.E.I (Horário Escolar Inteligente)** (atalho **F1**). Você está em **${ctx.name}**.\n` +
           'Pergunte qualquer dúvida sobre o sistema, regras da **SEE-MG** (Regular ou Tempo Integral EMTI/EFTI) ou clique abaixo para eu analisar os dados da sua escola agora.',
         actions: [
           { label: '✦ Analisar minha escola agora', fn: 'HIEHelp.runSmartDiagnosis();' },

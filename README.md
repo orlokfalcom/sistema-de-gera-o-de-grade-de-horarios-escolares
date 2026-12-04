@@ -1,4 +1,4 @@
-# HIE — Horário Inteligente Escolar
+# H.E.I — Horário Escolar Inteligente
 
 Aplicação web para cadastro de turmas, disciplinas, professores, salas, cargas horárias, disponibilidade docente (por dia ou por aula), geração otimizada de horários e exportação para Excel/PDF.
 
@@ -22,7 +22,7 @@ O projeto já inclui `index.html` na raiz (com caminhos relativos), `.nojekyll` 
 ```bash
 git init
 git add .
-git commit -m "Configura HIE para GitHub Pages"
+git commit -m "Configura H.E.I para GitHub Pages"
 git branch -M main
 git remote add origin https://github.com/SEU_USUARIO/SEU_REPOSITORIO.git
 git push -u origin main

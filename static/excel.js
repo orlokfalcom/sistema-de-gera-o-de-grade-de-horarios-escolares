@@ -218,8 +218,8 @@
     autoFitColumns(wsByTeacher, teacherMatrix);
     global.XLSX.utils.book_append_sheet(wb, wsByTeacher, 'Por Professor');
 
-    const safeSchool = (data.settings.school_name || 'HIE').replace(/[^a-zA-Z0-9_-]+/g, '_');
-    global.XLSX.writeFile(wb, `HIE_horarios_${safeSchool}.xlsx`);
+    const safeSchool = (data.settings.school_name || 'HEI').replace(/[^a-zA-Z0-9_-]+/g, '_');
+    global.XLSX.writeFile(wb, `HEI_horarios_${safeSchool}.xlsx`);
   }
 
   global.HIEExcel = { downloadTemplate, importExcel, exportExcel };

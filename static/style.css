@@ -2733,3 +2733,236 @@ html.dark .brand:hover {
     display: none !important;
   }
 }
+
+
+/* ==========================================================================
+   Ferramentas Nacionais (Substituto Rápido, WhatsApp, .ics, LDB & Piso)
+   ========================================================================== */
+
+.tools-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.tool-card {
+  background: #fcfdff;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: 0 4px 14px rgba(16, 33, 62, 0.035);
+}
+
+.tool-card-wide {
+  grid-column: 1 / -1;
+}
+
+.tool-card-head h3 {
+  font: 800 16px Manrope, sans-serif;
+  margin: 8px 0 5px;
+  color: var(--ink);
+}
+
+.tool-card-head p {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.55;
+}
+
+.tool-badge {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font: 700 10.5px Manrope, sans-serif;
+  background: #edf3ff;
+  color: var(--blue);
+}
+
+.tool-badge.badge-green { background: #e7f8f0; color: #158059; }
+.tool-badge.badge-amber { background: #fffbeb; color: #b45309; }
+.tool-badge.badge-indigo { background: #eef2ff; color: #4338ca; }
+
+.tool-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-end;
+}
+
+.tool-controls select,
+.tool-controls input {
+  flex: 1 1 150px;
+  border: 1px solid #dfe5ed;
+  border-radius: 9px;
+  padding: 9px 11px;
+  background: #fff;
+  color: var(--ink);
+  font: 12.5px 'DM Sans', sans-serif;
+}
+
+.mini-field {
+  flex: 1 1 140px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.tool-result {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 310px;
+  overflow: auto;
+}
+
+.sub-slot-card {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 11px 13px;
+}
+
+.sub-slot-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  margin-bottom: 8px;
+}
+
+.sub-cands {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.sub-cand {
+  font-size: 12px;
+  color: var(--ink);
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: #f6f9fe;
+}
+
+.sub-cand small {
+  color: var(--muted);
+}
+
+.sub-none {
+  font-size: 12px;
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.share-preview {
+  width: 100%;
+  border: 1px solid #dfe5ed;
+  border-radius: 11px;
+  padding: 11px 12px;
+  font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  background: #f8fafd;
+  color: var(--ink);
+  resize: vertical;
+}
+
+.piso-kpis {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.piso-kpi {
+  background: #f2f7ff;
+  border: 1px solid #d7e5fb;
+  border-radius: 13px;
+  padding: 13px 14px;
+}
+
+.piso-kpi-green {
+  background: #eefbf5;
+  border-color: #c5ebd8;
+}
+
+.piso-kpi small {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.piso-kpi strong {
+  display: block;
+  font: 800 22px Manrope, sans-serif;
+  color: var(--ink);
+  margin: 4px 0 2px;
+}
+
+.piso-kpi span {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.ldb-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.ldb-table th,
+.ldb-table td {
+  text-align: left;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.ldb-table th {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: var(--muted);
+  background: #f7faff;
+}
+
+html.dark .tool-card,
+html.dark .sub-slot-card {
+  background: #111a2e;
+  border-color: var(--line);
+}
+
+html.dark .sub-cand,
+html.dark .share-preview {
+  background: #0f172a;
+  border-color: var(--line);
+  color: #e2e8f0;
+}
+
+html.dark .piso-kpi {
+  background: #13213d;
+  border-color: #253b66;
+}
+
+html.dark .piso-kpi-green {
+  background: #0f241f;
+  border-color: #1f5c49;
+}
+
+html.dark .ldb-table th {
+  background: #17233b;
+}
+
+@media (max-width: 900px) {
+  .tools-grid {
+    grid-template-columns: 1fr;
+  }
+  .piso-kpis {
+    grid-template-columns: 1fr;
+  }
+}
