@@ -1,0 +1,1602 @@
+/**
+ * HIE — Controlador de Interface (UI)
+ */
+(function () {
+  'use strict';
+
+  const DAYNAMES = ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+  const THEME_KEY = 'hie_theme_mode';
+  let DATA = null;
+  let scheduleView = 'class'; // 'class' | 'teacher' | 'room'
+  let expandedTeachers = new Set();
+  let selectedSlot = null; // { classId, day, period }
+  let dragSource = null; // { classId, day, period }
+  let toastTimer = null;
+  let activeModalResolver = null;
+
+  function esc(s) {
+    return String(s ?? '').replace(/[&<>"']/g, (c) => ({
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;'
+    }[c]));
+  }
+
+  function norm(s) {
+    return String(s ?? '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .trim();
+  }
+
+  function toast(msg, isError = false) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.className = 'toast' + (isError ? ' error' : '');
+    t.style.display = 'block';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      t.style.display = 'none';
+    }, 4500);
+  }
+
+  function tab(name) {
+    document.querySelectorAll('.panel').forEach((x) => x.classList.remove('active'));
+    document.querySelectorAll('.tab').forEach((x) => x.classList.remove('active'));
+    const panel = document.getElementById(name);
+    const btn = document.querySelector(`[data-tab="${name}"]`);
+    if (panel) panel.classList.add('active');
+    if (btn) btn.classList.add('active');
+  }
+
+  // ===== Theme (Dark / Light) =====
+  function applyTheme(mode) {
+    const isDark = mode === 'dark';
+    document.documentElement.classList.toggle('dark', isDark);
+    const btn = document.getElementById('themeToggle');
+    if (btn) {
+      btn.textContent = isDark ? '☀' : '☾';
+      btn.title = isDark ? 'Alternar para modo claro' : 'Alternar para modo escuro';
+    }
+  }
+
+  function initTheme() {
+    const saved = localStorage.getItem(THEME_KEY);
+    if (saved) applyTheme(saved);
+  }
+
+  // ===== Modals =====
+  function openModal({ title, bodyHtml, footHtml }) {
+    const modal = document.getElementById('hieModal');
+    document.getElementById('modalTitle').textContent = title || '';
+    document.getElementById('modalBody').innerHTML = bodyHtml || '';
+    document.getElementById('modalFoot').innerHTML = footHtml || '';
+    modal.hidden = false;
+  }
+
+  function closeModal(result = false) {
+    const modal = document.getElementById('hieModal');
+    if (modal) modal.hidden = true;
+    if (activeModalResolver) {
+      const resolve = activeModalResolver;
+      activeModalResolver = null;
+      resolve(result);
+    }
+  }
+
+  function confirmModal(title, message, confirmLabel = 'Confirmar', danger = false) {
+    return new Promise((resolve) => {
+      activeModalResolver = resolve;
+      openModal({
+        title,
+        bodyHtml: `<p class="modal-msg">${esc(message)}</p>`,
+        footHtml: `
+          <button type="button" class="btn light" onclick="HIE.closeModal(false)">Cancelar</button>
+          <button type="button" class="btn ${danger ? 'danger-btn' : 'primary'}" onclick="HIE.closeModal(true)">${esc(confirmLabel)}</button>
+        `
+      });
+    });
+  }
+
+  function getTeacherLoadMap() {
+    const map = new Map();
+    for (const r of DATA.requirements) {
+      if (r.teacher_id) {
+        map.set(r.teacher_id, (map.get(r.teacher_id) || 0) + Number(r.lessons_per_week));
+      }
+    }
+    return map;
+  }
+
+  function getClassLoadMap() {
+    const map = new Map();
+    for (const r of DATA.requirements) {
+      map.set(r.class_id, (map.get(r.class_id) || 0) + Number(r.lessons_per_week));
+    }
+    return map;
+  }
+
+  async function refresh() {
+    DATA = await window.HIEStore.getData();
+    renderAll();
+  }
+
+  function renderAll() {
+    const nd = Number(DATA.settings.days_per_week) || 5;
+    const np = Number(DATA.settings.periods_per_day) || 6;
+    const totalSlots = nd * np;
+
+    const schoolSubtitle = document.getElementById('schoolSubtitle');
+    if (schoolSubtitle) {
+      schoolSubtitle.textContent = DATA.settings.school_name || 'Horário Inteligente Escolar';
+    }
+    const modeBadge = document.getElementById('modeStatus');
+    if (modeBadge) {
+      modeBadge.innerHTML =
+        window.HIEStore.mode === 'server'
+          ? '<i></i> Servidor local (SQLite)'
+          : '<i></i> Modo Navegador · GitHub Pages';
+    }
+
+    const totalReqLessons = DATA.requirements.reduce((acc, r) => acc + Number(r.lessons_per_week), 0);
+    const counts = [
+      ['Turmas', DATA.classes.length],
+      ['Disciplinas', DATA.subjects.length],
+      ['Professores', DATA.teachers.length],
+      ['Aulas planejadas', totalReqLessons],
+      ['Aulas geradas', DATA.timetable.length]
+    ];
+    document.getElementById('stats').innerHTML = counts
+      .map(([label, value]) => `<div class="stat"><small>${label}</small><strong>${value}</strong></div>`)
+      .join('');
+
+    fillSelects();
+    renderList('classes', totalSlots);
+    renderList('subjects', totalSlots);
+    renderList('teachers', totalSlots);
+    renderList('rooms', totalSlots);
+    renderSyllabi();
+    renderRequirements();
+    renderAvailability();
+    renderSchedule();
+    renderHealthPanel();
+    renderShiftSummary();
+
+    document.getElementById('schoolName').value = DATA.settings.school_name || '';
+    document.getElementById('days').value = String(nd);
+    document.getElementById('periods').value = String(np);
+
+    const rules = window.HIEStore.normalizeShiftRules(DATA.settings.shift_rules);
+    const shiftPeriods = window.HIEStore.normalizeShiftPeriods(DATA.settings.shift_periods, np);
+    for (const shift of window.HIEStore.SHIFTS) {
+      const sel = document.getElementById(`shiftRule_${shift}`);
+      if (sel) sel.value = rules[shift];
+      const spEl = document.getElementById(`shiftPeriods_${shift}`);
+      if (spEl) spEl.value = String(shiftPeriods[shift]);
+    }
+    const prio = window.HIEStore.normalizePriorityRules(DATA.settings.priority_rules);
+    const setCheck = (id, val) => {
+      const el = document.getElementById(id);
+      if (el) el.checked = val;
+    };
+    setCheck('seeMgStrict', DATA.settings.see_mg_strict !== false);
+    setCheck('prioBnccFirst', prio.bncc_first_periods);
+    setCheck('prioTechDouble', prio.tech_double_blocks);
+    setCheck('prioAvoidBnccConsec', prio.avoid_bncc_consecutive);
+    setCheck('prioMinGaps', prio.minimize_teacher_gaps);
+
+    const bell = window.HIEStore.normalizeBellSchedule(DATA.settings.bell_schedule);
+    const setVal = (id, val) => {
+      const el = document.getElementById(id);
+      if (el) el.value = val;
+    };
+    setVal('bellStartManha', bell.start_Manhã);
+    setVal('bellStartTarde', bell.start_Tarde);
+    setVal('bellStartNoite', bell.start_Noite);
+    setVal('bellStartIntegral', bell.start_Integral);
+    setVal('bellLessonMin', bell.lesson_minutes);
+    setVal('bellLessonMinNoite', bell.lesson_minutes_Noite);
+    setVal('bellBreakAfter', bell.break_after);
+    setVal('bellBreakMin', bell.break_minutes);
+    setVal('bellNightBreakAfter', bell.night_break_after);
+    setVal('bellNightBreakMin', bell.night_break_minutes);
+    setVal('bellIntB1After', bell.integral_break1_after);
+    setVal('bellIntB1Min', bell.integral_break1_minutes);
+    setVal('bellIntLunchAfter', bell.integral_lunch_after);
+    setVal('bellIntLunchMin', bell.integral_lunch_minutes);
+    setVal('bellIntB2After', bell.integral_break2_after);
+    setVal('bellIntB2Min', bell.integral_break2_minutes);
+
+    syncClassLevelOptions();
+    togglePrintPageBreak();
+
+    const browserTools = document.getElementById('browserStorageTools');
+    if (browserTools) {
+      browserTools.style.display = window.HIEStore.mode === 'server' ? 'none' : 'flex';
+    }
+  }
+
+  // ===== Pre-generation Diagnostic Health Panel =====
+  function renderHealthPanel() {
+    const el = document.getElementById('healthPanel');
+    if (!el || !DATA || !window.HIEEngine) return;
+
+    if (!DATA.classes.length && !DATA.requirements.length) {
+      el.innerHTML = '';
+      return;
+    }
+
+    const diag = window.HIEEngine.diagnoseData(DATA);
+    const maxShow = 5;
+
+    if (diag.ready && !diag.warnings.length) {
+      el.innerHTML = `
+        <div class="health-box health-ok">
+          <div>
+            <b>✓ Diagnóstico concluído — tudo pronto para gerar</b>
+            <small>Todas as turmas, cargas horárias, regras de turno e disponibilidade docente estão consistentes.</small>
+          </div>
+          <button type="button" class="btn primary small-btn" onclick="HIE.generate()">✦ Gerar agora</button>
+        </div>`;
+      return;
+    }
+
+    const itemsHtml = [
+      ...diag.errors.slice(0, maxShow).map(
+        (e) => `<li class="diag-err"><span>${esc(e.message)}</span><button type="button" class="text-btn" onclick="HIE.goFix('${e.tab}', ${e.tab === 'loads' && e.message.startsWith('Defina um professor') ? 'true' : 'false'})">Corrigir →</button></li>`
+      ),
+      ...diag.warnings.slice(0, Math.max(0, maxShow - diag.errors.length)).map(
+        (w) => `<li class="diag-warn"><span>${esc(w.message)}</span><button type="button" class="text-btn" onclick="HIE.goFix('${w.tab}', false)">Ver →</button></li>`
+      )
+    ].join('');
+
+    const totalHidden = diag.errors.length + diag.warnings.length - maxShow;
+    const statusCls = diag.ready ? 'health-warn' : 'health-err';
+    const title = diag.ready
+      ? `Atenção: ${diag.warnings.length} aviso${diag.warnings.length === 1 ? '' : 's'} (pronto para gerar)`
+      : `Pendências antes de gerar: ${diag.errors.length} bloqueio${diag.errors.length === 1 ? '' : 's'}`;
+
+    el.innerHTML = `
+      <div class="health-box ${statusCls}">
+        <div class="health-head">
+          <b>${title}</b>
+          ${diag.ready ? '<button type="button" class="btn primary small-btn" onclick="HIE.generate()">✦ Gerar horários</button>' : ''}
+        </div>
+        <ul class="diag-list">${itemsHtml}</ul>
+        ${totalHidden > 0 ? `<small class="diag-more">+ ${totalHidden} outro${totalHidden === 1 ? '' : 's'} item(ns) na verificação.</small>` : ''}
+      </div>`;
+  }
+
+  function renderList(kind, totalSlots) {
+    const query = norm(document.getElementById(`search_${kind}`)?.value || '');
+    const arr = DATA[kind].filter((x) => {
+      if (!query) return true;
+      const hay = norm(
+        kind === 'classes'
+          ? `${x.name} ${x.level} ${x.shift} ${x.year}`
+          : kind === 'subjects'
+          ? `${x.name} ${x.area} ${x.category} ${x.room_type}`
+          : kind === 'teachers'
+          ? `${x.name} ${x.email}`
+          : `${x.name} ${x.room_type}`
+      );
+      return hay.includes(query);
+    });
+
+    const el = document.getElementById(kind + 'List');
+    const teacherLoads = kind === 'teachers' ? getTeacherLoadMap() : null;
+    const classLoads = kind === 'classes' ? getClassLoadMap() : null;
+
+    el.innerHTML =
+      arr
+        .map((x) => {
+          let detail = '';
+          let badge = '';
+
+          if (kind === 'classes') {
+            const nd = Number(DATA.settings.days_per_week) || 5;
+            const shNp = window.HIEEngine.getShiftPeriods(DATA.settings, x.shift || 'Manhã', x.level);
+            const classSlots = nd * shNp;
+            detail = `${x.level} · ${x.year || 'Ano não informado'} · ${x.shift} (${shNp} aulas/dia)`;
+            const used = classLoads.get(x.id) || 0;
+            const cls = used > classSlots ? 'badge danger' : used === classSlots ? 'badge ok' : 'badge';
+            const shiftErr = window.HIEStore.validateClassShift(x.level, x.shift, DATA.settings.shift_rules);
+            badge = `<span class="${cls}">${used}/${classSlots} aulas</span>`;
+            if (shiftErr) {
+              badge += ` <span class="badge danger" title="${esc(shiftErr)}">Fora da regra do turno</span>`;
+            }
+          } else if (kind === 'subjects') {
+            detail = `${x.area || 'Área não definida'} · ${x.category} · ${x.room_type || 'Sem sala especial'}`;
+          } else if (kind === 'teachers') {
+            detail = `${x.email || 'Sem e-mail'} · Limite ${x.max_weekly} aulas/semana`;
+            const used = teacherLoads.get(x.id) || 0;
+            const cls = used > x.max_weekly ? 'badge danger' : used > 0 ? 'badge ok' : 'badge';
+            badge = `<span class="${cls}">${used}/${x.max_weekly} aulas</span>`;
+          } else {
+            detail = `${x.room_type} · Capacidade ${x.capacity}`;
+          }
+
+          return `
+            <div class="data-row">
+              <div>
+                <b>${esc(x.name)}</b> ${badge}
+                <small>${esc(detail)}</small>
+              </div>
+              <div class="row-actions">
+                <button type="button" class="edit-btn" onclick="HIE.openEditModal('${kind}', ${x.id})">Editar</button>
+                <button type="button" class="delete" onclick="HIE.removeItem('${kind}', ${x.id})">Excluir</button>
+              </div>
+            </div>`;
+        })
+        .join('') ||
+      `<div class="empty">${query ? 'Nenhum registro encontrado para a busca.' : 'Nenhum cadastro realizado.'}</div>`;
+  }
+
+  function renderRequirements() {
+    const el = document.getElementById('requirementsList');
+    const q = norm(document.getElementById('search_loads')?.value || '');
+    const fClass = document.getElementById('filterLoadClass')?.value || '';
+    const fTeacher = document.getElementById('filterLoadTeacher')?.value || '';
+    const fMissing = document.getElementById('filterLoadMissing')?.checked || false;
+
+    const filtered = DATA.requirements.filter((x) => {
+      if (fClass && String(x.class_id) !== fClass) return false;
+      if (fTeacher && String(x.teacher_id || '') !== fTeacher) return false;
+      if (fMissing && x.teacher_id) return false;
+      if (q) {
+        const hay = norm(`${x.class_name} ${x.subject_name} ${x.teacher_name} ${x.room_name}`);
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    el.innerHTML =
+      filtered
+        .map((x) => {
+          const missingTeacher = !x.teacher_id;
+          return `
+          <div class="data-row ${missingTeacher ? 'row-warn' : ''}">
+            <div>
+              <b>${esc(x.class_name)} · ${esc(x.subject_name)}</b>
+              <span class="badge">${x.lessons_per_week} aula${x.lessons_per_week > 1 ? 's' : ''}/sem</span>
+              ${missingTeacher ? '<span class="badge danger">Sem professor</span>' : ''}
+              <small>${esc(x.teacher_name || 'Selecione um professor ao lado')}${x.room_name ? ' · Sala: ' + esc(x.room_name) : ''}</small>
+            </div>
+            <div class="row-actions">
+              <select class="inline-select" aria-label="Professor" onchange="HIE.assignRequirementTeacher(${x.id}, this.value)">
+                <option value="">Definir professor...</option>
+                ${DATA.teachers
+                  .map((t) => `<option value="${t.id}" ${t.id === x.teacher_id ? 'selected' : ''}>${esc(t.name)}</option>`)
+                  .join('')}
+              </select>
+              <button type="button" class="edit-btn" onclick="HIE.openEditModal('requirements', ${x.id})">Editar</button>
+              <button type="button" class="delete" onclick="HIE.removeItem('requirements', ${x.id})">Excluir</button>
+            </div>
+          </div>`;
+        })
+        .join('') ||
+      `<div class="empty">${
+        q || fClass || fTeacher || fMissing
+          ? 'Nenhuma carga horária corresponde aos filtros aplicados.'
+          : 'Nenhuma carga horária cadastrada.'
+      }</div>`;
+  }
+
+  function renderSyllabi() {
+    const el = document.getElementById('syllabiList');
+    if (!el) return;
+    const list = DATA.syllabi || [];
+    if (!list.length) {
+      el.innerHTML = '<div class="empty">Nenhuma ementa cadastrada. Use “Preencher modelo SEE-MG” ou cole os componentes acima.</div>';
+      return;
+    }
+
+    const classOpts = DATA.classes
+      .map((c) => `<option value="${c.id}">${esc(c.name)} (${esc(c.shift)})</option>`)
+      .join('');
+
+    el.innerHTML = list
+      .map((syl) => {
+        const items = syl.items || [];
+        const totalLessons = items.reduce((a, it) => a + (Number(it.weekly_lessons) || 0), 0);
+        const bnccCount = items.filter((it) => it.category === 'BNCC' || it.category === 'Formação Geral Básica').length;
+        const techCount = items.filter((it) => it.category === 'Técnico SEE-MG' || it.category === 'Curso Técnico').length;
+
+        const pills = items
+          .map((it) => {
+            const cls =
+              it.category === 'Técnico SEE-MG' || it.category === 'Curso Técnico'
+                ? 'pill-tech'
+                : it.category === 'BNCC' || it.category === 'Formação Geral Básica'
+                ? 'pill-bncc'
+                : 'pill-itin';
+            return `<span class="syl-pill ${cls}">${esc(it.subject_name)} · ${it.weekly_lessons}a/sem</span>`;
+          })
+          .join('');
+
+        return `
+          <div class="syllabus-card">
+            <div class="syllabus-card-head">
+              <div>
+                <b>${esc(syl.name)}</b>
+                <span class="badge">${esc(syl.modality)}</span>
+                <span class="badge ok">${totalLessons} aulas/sem (${bnccCount} BNCC · ${techCount} Técnico)</span>
+                ${syl.description ? `<small>${esc(syl.description)}</small>` : ''}
+              </div>
+              <div class="row-actions">
+                <select id="applySylClass_${syl.id}" class="inline-select">
+                  <option value="">Aplicar à turma...</option>
+                  ${classOpts}
+                </select>
+                <button type="button" class="btn primary small-btn" onclick="HIE.applySyllabus(${syl.id})">Aplicar à turma</button>
+                <button type="button" class="edit-btn" onclick="HIE.openEditModal('syllabi', ${syl.id})">Editar</button>
+                <button type="button" class="delete" onclick="HIE.removeItem('syllabi', ${syl.id})">Excluir</button>
+              </div>
+            </div>
+            <div class="syl-pills">${pills}</div>
+          </div>`;
+      })
+      .join('');
+  }
+
+  function fillSelects() {
+    const pairs = [
+      ['loadClass', 'classes', 'Selecione a turma'],
+      ['loadSubject', 'subjects', 'Selecione a disciplina'],
+      ['loadTeacher', 'teachers', 'Selecione o professor'],
+      ['loadRoom', 'rooms', 'Sala não definida'],
+      ['filterLoadClass', 'classes', 'Todas as turmas'],
+      ['filterLoadTeacher', 'teachers', 'Todos os professores']
+    ];
+    for (const [id, key, placeholder] of pairs) {
+      const sel = document.getElementById(id);
+      if (!sel) continue;
+      const prev = sel.value;
+      sel.innerHTML =
+        `<option value="">${placeholder}</option>` +
+        DATA[key].map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('');
+      if (prev && DATA[key].some((x) => String(x.id) === prev)) {
+        sel.value = prev;
+      }
+    }
+    updateScheduleFilterOptions();
+  }
+
+  function updateScheduleFilterOptions() {
+    const f = document.getElementById('scheduleFilter');
+    if (!f) return;
+    const prev = f.value;
+    let list = DATA.classes;
+    let allLabel = 'Todas as turmas';
+    if (scheduleView === 'teacher') {
+      list = DATA.teachers;
+      allLabel = 'Todos os professores';
+    } else if (scheduleView === 'room') {
+      list = DATA.rooms;
+      allLabel = 'Todas as salas';
+    }
+    f.innerHTML =
+      `<option value="">${allLabel}</option>` +
+      list.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('');
+    if (prev && list.some((x) => String(x.id) === prev)) {
+      f.value = prev;
+    } else {
+      f.value = '';
+    }
+  }
+
+  function renderAvailability() {
+    const el = document.getElementById('availability');
+    const nd = Number(DATA.settings.days_per_week) || 5;
+    const np = window.HIEEngine.getMaxPeriods(DATA.settings, DATA.classes);
+    const avail = DATA.availability || {};
+
+    if (!DATA.teachers.length) {
+      el.innerHTML = '<div class="empty">Cadastre professores para configurar disponibilidade.</div>';
+      return;
+    }
+
+    el.innerHTML = DATA.teachers
+      .map((t) => {
+        const isExpanded = expandedTeachers.has(t.id);
+        let dayCells = '';
+        for (let d = 0; d < nd; d++) {
+          let blockedCount = 0;
+          for (let p = 0; p < np; p++) {
+            if (avail[`${t.id}_${d}_${p}`] === 0) blockedCount++;
+          }
+          const allBlocked = blockedCount === np;
+          const partial = blockedCount > 0 && blockedCount < np;
+          dayCells += `
+            <div class="avail-cell ${allBlocked ? 'blocked' : partial ? 'partial' : ''}">
+              <span>${DAYNAMES[d]}</span>
+              <label>
+                <input type="checkbox" ${allBlocked ? 'checked' : ''}
+                  onchange="HIE.toggleDayAvailability(${t.id}, ${d}, this.checked)">
+                ${partial ? `${blockedCount}/${np} bloq.` : 'indisponível'}
+              </label>
+            </div>`;
+        }
+
+        let periodGrid = '';
+        if (isExpanded) {
+          periodGrid = `<div class="period-grid"><table><thead><tr><th>Aula</th>${DAYNAMES.slice(0, nd)
+            .map((d) => `<th>${d}</th>`)
+            .join('')}</tr></thead><tbody>`;
+          for (let p = 0; p < np; p++) {
+            periodGrid += `<tr><td>${p + 1}ª</td>`;
+            for (let d = 0; d < nd; d++) {
+              const blocked = avail[`${t.id}_${d}_${p}`] === 0;
+              periodGrid += `<td>
+                <button type="button" class="slot-toggle ${blocked ? 'is-blocked' : ''}"
+                  onclick="HIE.togglePeriodAvailability(${t.id}, ${d}, ${p}, ${blocked ? 'true' : 'false'})">
+                  ${blocked ? 'Bloqueado' : 'Livre'}
+                </button>
+              </td>`;
+            }
+            periodGrid += '</tr>';
+          }
+          periodGrid += '</tbody></table></div>';
+        }
+
+        return `
+          <div class="avail-card">
+            <div class="avail-row" style="grid-template-columns: 180px repeat(${nd}, 1fr) auto;">
+              <b>${esc(t.name)}</b>
+              ${dayCells}
+              <button type="button" class="btn light small-btn" onclick="HIE.toggleTeacherPeriods(${t.id})">
+                ${isExpanded ? 'Ocultar aulas' : 'Por aula'}
+              </button>
+            </div>
+            ${periodGrid}
+          </div>`;
+      })
+      .join('');
+  }
+
+  // ===== Schedule Grid + Interactive Move/Swap + Lock + Analytics =====
+  function renderSchedule() {
+    const el = document.getElementById('scheduleGrid');
+    const empty = document.getElementById('scheduleEmpty');
+    const summaryEl = document.getElementById('scheduleSummary');
+    const analyticsEl = document.getElementById('teacherAnalytics');
+    const hintEl = document.getElementById('scheduleInteractiveHint');
+    const cancelBtn = document.getElementById('cancelMoveBtn');
+    const unlockAllBtn = document.getElementById('unlockAllBtn');
+
+    if (!DATA.timetable.length) {
+      el.innerHTML = '';
+      if (summaryEl) summaryEl.innerHTML = '';
+      if (analyticsEl) analyticsEl.innerHTML = '';
+      if (hintEl) hintEl.style.display = 'none';
+      if (unlockAllBtn) unlockAllBtn.style.display = 'none';
+      empty.style.display = 'block';
+      return;
+    }
+
+    empty.style.display = 'none';
+    const nd = Number(DATA.settings.days_per_week) || 5;
+    const maxNp = window.HIEEngine.getMaxPeriods(DATA.settings, DATA.classes);
+    const days = DAYNAMES.slice(0, nd);
+    const selected = document.getElementById('scheduleFilter').value;
+
+    const lockedCount = DATA.timetable.filter((a) => a.locked).length;
+    if (unlockAllBtn) {
+      unlockAllBtn.style.display = lockedCount > 0 ? 'inline-flex' : 'none';
+      unlockAllBtn.textContent = `🔓 Destravar (${lockedCount})`;
+    }
+    if (hintEl) {
+      hintEl.style.display = scheduleView === 'class' ? 'flex' : 'none';
+    }
+    if (cancelBtn) {
+      cancelBtn.style.display = selectedSlot ? 'inline-block' : 'none';
+    }
+
+    const classById = new Map(DATA.classes.map((c) => [c.id, c]));
+    const subjectCatMap = new Map(DATA.subjects.map((s) => [s.id, s.category || 'BNCC']));
+    const isBnccCat = (cat) => cat === 'BNCC' || cat === 'Formação Geral Básica';
+    const isTechCat = (cat) => cat === 'Técnico SEE-MG' || cat === 'Curso Técnico';
+
+    let consecutiveBncc = 0;
+    let techDoubleBlocks = 0;
+    let bnccTotal = 0;
+    let bnccPrime = 0;
+
+    for (const a of DATA.timetable) {
+      const cat = a.subject_category || subjectCatMap.get(a.subject_id) || 'BNCC';
+      if (isBnccCat(cat)) {
+        const cls = classById.get(a.class_id);
+        const shift = cls ? cls.shift || 'Manhã' : 'Manhã';
+        const cNp = window.HIEEngine.getShiftPeriods(DATA.settings, shift, cls?.level);
+        const cutoff = shift === 'Integral' ? window.HIEEngine.getIntegralLunchAfter(DATA.settings, cNp) : Math.ceil(cNp / 2);
+        bnccTotal++;
+        if (a.period < cutoff) bnccPrime++;
+      }
+    }
+
+    for (const c of DATA.classes) {
+      const cNp = window.HIEEngine.getShiftPeriods(DATA.settings, c.shift || 'Manhã', c.level);
+      const lunchAfter = c.shift === 'Integral' ? window.HIEEngine.getIntegralLunchAfter(DATA.settings, cNp) : -1;
+      for (let d = 0; d < nd; d++) {
+        for (let p = 0; p < cNp - 1; p++) {
+          if (p + 1 === lunchAfter) continue;
+          const a = DATA.timetable.find((x) => x.class_id === c.id && x.day === d && x.period === p);
+          const b = DATA.timetable.find((x) => x.class_id === c.id && x.day === d && x.period === p + 1);
+          if (a && b && a.subject_id === b.subject_id) {
+            const cat = a.subject_category || subjectCatMap.get(a.subject_id) || 'BNCC';
+            if (isTechCat(cat)) techDoubleBlocks++;
+            else consecutiveBncc++;
+          }
+        }
+      }
+    }
+
+    const bnccPrimePct = bnccTotal ? Math.round((bnccPrime / bnccTotal) * 100) : 100;
+    const analytics = window.HIEEngine.computeTeacherAnalytics(DATA);
+
+    if (summaryEl) {
+      summaryEl.innerHTML = `
+        <div class="schedule-meta">
+          <span><b>${DATA.timetable.length}</b> aulas alocadas</span>
+          <span><b>0</b> conflitos obrigatórios</span>
+          <span><b>${bnccPrimePct}%</b> BNCC nos horários prioritários</span>
+          <span><b>${techDoubleBlocks}</b> bloco${techDoubleBlocks === 1 ? '' : 's'} técnico${techDoubleBlocks === 1 ? '' : 's'}</span>
+          <span><b>${analytics.totalGaps}</b> janela${analytics.totalGaps === 1 ? '' : 's'} docente${analytics.totalGaps === 1 ? '' : 's'}</span>
+          <span><b>${consecutiveBncc}</b> consecutiva${consecutiveBncc === 1 ? '' : 's'} BNCC</span>
+          ${lockedCount ? `<span><b>🔒 ${lockedCount}</b> travada${lockedCount === 1 ? '' : 's'}</span>` : ''}
+          <span class="legend">
+            <i class="dot dot-bncc"></i>BNCC
+            <i class="dot dot-tech"></i>Técnico SEE-MG
+            <i class="dot dot-itin"></i>Integradoras/Itinerário
+          </span>
+        </div>`;
+    }
+
+    let entities = [];
+    if (scheduleView === 'class') {
+      entities = DATA.classes.filter((c) => !selected || String(c.id) === selected);
+    } else if (scheduleView === 'teacher') {
+      entities = DATA.teachers.filter((t) => !selected || String(t.id) === selected);
+    } else {
+      entities = DATA.rooms.filter((r) => !selected || String(r.id) === selected);
+    }
+
+    if (!entities.length) {
+      el.innerHTML = '<div class="empty">Nenhum item encontrado para esta visualização.</div>';
+      return;
+    }
+
+    const schoolName = DATA.settings.school_name || 'Horário Inteligente Escolar';
+
+    el.innerHTML = entities
+      .map((entity) => {
+        const entityShift = scheduleView === 'class' ? entity.shift || 'Manhã' : 'Manhã';
+        const entityNp = scheduleView === 'class' ? window.HIEEngine.getShiftPeriods(DATA.settings, entityShift, entity.level) : maxNp;
+        const bell = window.HIEEngine.getPeriodTimes(DATA.settings, entityShift, entityNp);
+        const breaksList = bell.breaks || (bell.breakSlot ? [bell.breakSlot] : []);
+
+        let html = `<div class="schedule-block">
+          <div class="print-school-header">${esc(schoolName)} · Grade de Horários</div>
+          <div class="class-title">${esc(entity.name)}${
+            scheduleView === 'class' ? ` <small>${esc(entity.level)} · ${esc(entity.shift)} (${entityNp} aulas/dia · ${entityNp * nd} aulas/sem)</small>` : ''
+          }</div>
+          <div class="schedule-wrap">
+            <table class="schedule-table">
+              <thead><tr><th>Aula</th>${days.map((d) => `<th>${d}</th>`).join('')}</tr></thead>
+              <tbody>`;
+
+        for (let p = 0; p < entityNp; p++) {
+          const brk = breaksList.find((b) => b.afterPeriod === p - 1);
+          if (brk) {
+            const rowCls = brk.type === 'lunch' ? 'break-row lunch-row' : 'break-row';
+            const icon = brk.type === 'lunch' ? '🍽 ' : '☕ ';
+            html += `<tr class="${rowCls}"><td colspan="${nd + 1}">${icon}${esc(brk.title || 'Intervalo')} · ${esc(brk.label)} (${brk.minutes} min)</td></tr>`;
+          }
+
+          const timeLabel = scheduleView === 'class' && bell.periods[p]
+            ? `<small class="period-time">${esc(bell.periods[p].label)}</small>`
+            : '';
+          html += `<tr><td>${p + 1}ª${timeLabel}</td>`;
+
+          for (let d = 0; d < nd; d++) {
+            let itemsInSlot = [];
+            if (scheduleView === 'class') {
+              const x = DATA.timetable.find((a) => a.class_id === entity.id && a.day === d && a.period === p);
+              if (x) itemsInSlot = [x];
+            } else if (scheduleView === 'teacher') {
+              itemsInSlot = DATA.timetable.filter((a) => a.teacher_id === entity.id && a.day === d && a.period === p);
+            } else {
+              itemsInSlot = DATA.timetable.filter((a) => a.room_id === entity.id && a.day === d && a.period === p);
+            }
+
+            if (scheduleView === 'class') {
+              const x = itemsInSlot[0] || null;
+              const isSelected =
+                selectedSlot &&
+                selectedSlot.classId === entity.id &&
+                selectedSlot.day === d &&
+                selectedSlot.period === p;
+
+              let targetCls = '';
+              let targetTitle = '';
+              if (selectedSlot && selectedSlot.classId === entity.id && !isSelected) {
+                const check = window.HIEEngine.validateMoveOrSwap(
+                  DATA,
+                  entity.id,
+                  selectedSlot.day,
+                  selectedSlot.period,
+                  d,
+                  p
+                );
+                if (check.ok) {
+                  targetCls = ' slot-valid-target';
+                  targetTitle = check.isSwap ? 'Clique para trocar de lugar com esta aula' : 'Clique para mover para este horário';
+                } else {
+                  targetCls = ' slot-invalid-target';
+                  targetTitle = check.reason;
+                }
+              }
+
+              const dndAttrs = `data-cid="${entity.id}" data-day="${d}" data-period="${p}" onclick="HIE.onSlotClick(${entity.id}, ${d}, ${p})" ondragover="HIE.onSlotDragOver(event)" ondrop="HIE.onSlotDrop(event, ${entity.id}, ${d}, ${p})"`;
+
+              if (x) {
+                const cat = x.subject_category || subjectCatMap.get(x.subject_id) || 'BNCC';
+                const catCls = isTechCat(cat) ? 'lesson-tech' : isBnccCat(cat) ? 'lesson-bncc' : 'lesson-itin';
+                const lockedCls = x.locked ? ' is-locked' : '';
+                const selCls = isSelected ? ' is-selected' : '';
+                const draggableAttr = x.locked ? '' : `draggable="true" ondragstart="HIE.onSlotDragStart(event, ${entity.id}, ${d}, ${p})" ondragend="HIE.onSlotDragEnd()"`;
+                const sub = `${x.teacher_name || ''}${x.room_name ? ' · ' + x.room_name : ''}`;
+
+                html += `<td class="${catCls}${lockedCls}${selCls}${targetCls} interactive-cell" title="${esc(targetTitle)}" ${dndAttrs} ${draggableAttr}>
+                  <div class="lesson">
+                    <div class="lesson-top">
+                      <span>${esc(x.subject_name)}</span>
+                      <button type="button" class="lock-btn ${x.locked ? 'locked' : ''}" title="${x.locked ? 'Aula travada (clique para destravar)' : 'Travar aula neste horário'}" onclick="event.stopPropagation(); HIE.toggleLock(${entity.id}, ${d}, ${p})">${x.locked ? '🔒' : '🔓'}</button>
+                    </div>
+                    <small>${esc(sub)}</small>
+                  </div>
+                </td>`;
+              } else {
+                html += `<td class="empty-slot${targetCls} interactive-cell" title="${esc(targetTitle)}" ${dndAttrs}></td>`;
+              }
+            } else {
+              // Teacher or Room view (can have multiple shifts at same period index, e.g., Manhã + Tarde)
+              if (itemsInSlot.length) {
+                const primaryCat = itemsInSlot[0].subject_category || subjectCatMap.get(itemsInSlot[0].subject_id) || 'BNCC';
+                const catCls = isTechCat(primaryCat) ? 'lesson-tech' : isBnccCat(primaryCat) ? 'lesson-bncc' : 'lesson-itin';
+                const cards = itemsInSlot
+                  .map((x) => {
+                    const cObj = classById.get(x.class_id);
+                    const shiftTag = cObj ? `[${cObj.shift}] ` : '';
+                    const sub =
+                      scheduleView === 'teacher'
+                        ? x.room_name || 'Sala regular'
+                        : x.teacher_name || '';
+                    return `<div class="lesson multi-lesson">${esc(shiftTag + x.class_name)} · ${esc(x.subject_name)}<small>${esc(sub)}</small></div>`;
+                  })
+                  .join('');
+                html += `<td class="${catCls}">${cards}</td>`;
+              } else {
+                html += '<td class="empty-slot"></td>';
+              }
+            }
+          }
+          html += '</tr>';
+        }
+
+        html += '</tbody></table></div></div>';
+        return html;
+      })
+      .join('');
+
+    renderTeacherAnalytics(analytics);
+  }
+
+  function renderTeacherAnalytics(analytics) {
+    const el = document.getElementById('teacherAnalytics');
+    if (!el) return;
+    if (!analytics || !analytics.teachers.length) {
+      el.innerHTML = '';
+      return;
+    }
+
+    const cards = analytics.teachers
+      .map((t) => {
+        const pct = Math.min(100, Math.round((t.allocated / Math.max(1, t.max_weekly)) * 100));
+        const over = t.allocated > t.max_weekly;
+        const gapCls = t.gaps === 0 ? 'badge ok' : t.gaps <= 2 ? 'badge' : 'badge danger';
+        return `
+          <div class="analytics-card">
+            <div class="analytics-head">
+              <b>${esc(t.teacher_name)}</b>
+              <span class="${gapCls}">${t.gaps} janela${t.gaps === 1 ? '' : 's'}</span>
+            </div>
+            <div class="progress-bar"><div class="progress-fill ${over ? 'over' : ''}" style="width:${pct}%"></div></div>
+            <small>${t.allocated}/${t.max_weekly} aulas (${pct}%) · ${t.daysWorked} dia${t.daysWorked === 1 ? '' : 's'}/sem</small>
+          </div>`;
+      })
+      .join('');
+
+    el.innerHTML = `
+      <div class="analytics-section">
+        <div class="subhead">
+          <h3>Resumo da carga docente e janelas</h3>
+          <p>Distribuição semanal por professor e quantidade de horários ociosos (janelas) entre aulas do mesmo turno.</p>
+        </div>
+        <div class="analytics-grid">${cards}</div>
+      </div>`;
+  }
+
+  function renderShiftSummary() {
+    const el = document.getElementById('shiftSummary');
+    if (!el || !DATA) return;
+    const rules = window.HIEStore.normalizeShiftRules(DATA.settings.shift_rules);
+    const labels = window.HIEStore.SHIFT_RULE_LABELS;
+    el.innerHTML = `
+      <div class="shift-summary-head">
+        <b>Oferta configurada por turno (Perfil Administrativo)</b>
+        <button class="text-btn" type="button" onclick="HIE.tab('settings')">Editar regras →</button>
+      </div>
+      <div class="shift-chips">
+        ${window.HIEStore.SHIFTS.map((shift) => {
+          const code = rules[shift];
+          const label = window.HIEStore.getShiftRuleLabel ? window.HIEStore.getShiftRuleLabel(shift, code) : labels[code];
+          return `<span class="shift-chip ${code === 'none' ? 'inactive' : ''}"><b>${esc(shift)}:</b> ${esc(label)}</span>`;
+        }).join('')}
+      </div>`;
+  }
+
+  function syncClassLevelOptions() {
+    if (!DATA) return;
+    const shiftEl = document.getElementById('classShift');
+    const levelEl = document.getElementById('classLevel');
+    const hintEl = document.getElementById('shiftRuleHint');
+    const btnEl = document.getElementById('addClassBtn');
+    if (!shiftEl || !levelEl) return;
+
+    const shift = shiftEl.value;
+    const rules = window.HIEStore.normalizeShiftRules(DATA.settings.shift_rules);
+    const rule = rules[shift] || 'both';
+    const label = window.HIEStore.getShiftRuleLabel
+      ? window.HIEStore.getShiftRuleLabel(shift, rule)
+      : window.HIEStore.SHIFT_RULE_LABELS[rule];
+
+    const allOptions = [
+      { value: 'Ensino Fundamental', group: 'fundamental' },
+      { value: 'Ensino Médio', group: 'medio' },
+      { value: 'Curso Técnico', group: 'medio' },
+      { value: 'Educação Profissional', group: 'medio' }
+    ];
+
+    const allowed = allOptions.filter((opt) => {
+      if (rule === 'none') return false;
+      if (rule === 'fundamental') return opt.group === 'fundamental';
+      if (rule === 'medio') return opt.group === 'medio';
+      return true;
+    });
+
+    const prev = levelEl.value;
+    if (!allowed.length) {
+      levelEl.innerHTML = '<option value="">Turno inativo</option>';
+      levelEl.disabled = true;
+      if (btnEl) btnEl.disabled = true;
+    } else {
+      levelEl.disabled = false;
+      if (btnEl) btnEl.disabled = false;
+      levelEl.innerHTML = allowed
+        .map((opt) => `<option value="${opt.value}">${opt.value}</option>`)
+        .join('');
+      if (allowed.some((opt) => opt.value === prev)) {
+        levelEl.value = prev;
+      }
+    }
+
+    if (hintEl) {
+      hintEl.className = 'shift-hint' + (rule === 'none' ? ' warn' : '');
+      hintEl.innerHTML =
+        rule === 'none'
+          ? `O turno <b>${esc(shift)}</b> está definido como <b>Turno inativo</b>. Altere em <button type="button" class="text-btn" onclick="HIE.tab('settings')">Configurações</button> para cadastrar turmas neste turno.`
+          : `Regra do turno <b>${esc(shift)}</b>: <b>${esc(label)}</b>. <button type="button" class="text-btn" onclick="HIE.tab('settings')">Alterar regra</button>`;
+    }
+  }
+
+  function togglePrintPageBreak() {
+    const chk = document.getElementById('printOnePerPage');
+    document.body.classList.toggle('print-page-breaks', chk ? chk.checked : true);
+  }
+
+  // ===== Edit Record Modal =====
+  function openEditModal(kind, id) {
+    const item = (DATA[kind] || []).find((x) => x.id === id);
+    if (!item) return;
+
+    let title = 'Editar registro';
+    let fieldsHtml = '';
+
+    if (kind === 'classes') {
+      title = `Editar turma: ${item.name}`;
+      fieldsHtml = `
+        <label>Nome da turma<input name="name" value="${esc(item.name)}" required></label>
+        <label>Turno
+          <select name="shift">
+            ${window.HIEStore.SHIFTS.map((s) => `<option value="${s}" ${item.shift === s ? 'selected' : ''}>${s}</option>`).join('')}
+          </select>
+        </label>
+        <label>Etapa
+          <select name="level">
+            ${['Ensino Fundamental', 'Ensino Médio', 'Curso Técnico', 'Educação Profissional']
+              .map((lv) => `<option value="${lv}" ${item.level === lv ? 'selected' : ''}>${lv}</option>`)
+              .join('')}
+          </select>
+        </label>
+        <label>Ano letivo<input name="year" value="${esc(item.year || '')}"></label>`;
+    } else if (kind === 'subjects') {
+      title = `Editar disciplina: ${item.name}`;
+      fieldsHtml = `
+        <label>Nome<input name="name" value="${esc(item.name)}" required></label>
+        <label>Área do conhecimento<input name="area" value="${esc(item.area || '')}"></label>
+        <label>Categoria curricular
+          <select name="category">
+            ${['BNCC', 'Formação Geral Básica', 'Técnico SEE-MG', 'Atividades Integradoras', 'Itinerário Formativo', 'Curso Técnico', 'Eletiva']
+              .map((c) => `<option value="${c}" ${item.category === c ? 'selected' : ''}>${c}</option>`)
+              .join('')}
+          </select>
+        </label>
+        <label>Sala especial
+          <select name="room_type">
+            ${['', 'Laboratório de Informática', 'Laboratório de Ciências', 'Quadra', 'Oficina Técnica']
+              .map((rt) => `<option value="${rt}" ${(item.room_type || '') === rt ? 'selected' : ''}>${rt || 'Sem sala especial'}</option>`)
+              .join('')}
+          </select>
+        </label>`;
+    } else if (kind === 'teachers') {
+      title = `Editar professor: ${item.name}`;
+      fieldsHtml = `
+        <label>Nome<input name="name" value="${esc(item.name)}" required></label>
+        <label>E-mail<input name="email" type="email" value="${esc(item.email || '')}"></label>
+        <label>Limite semanal de aulas<input name="max_weekly" type="number" min="1" max="60" value="${item.max_weekly || 30}" required></label>`;
+    } else if (kind === 'rooms') {
+      title = `Editar sala: ${item.name}`;
+      fieldsHtml = `
+        <label>Nome<input name="name" value="${esc(item.name)}" required></label>
+        <label>Tipo de ambiente
+          <select name="room_type">
+            ${['Sala comum', 'Laboratório de Informática', 'Laboratório de Ciências', 'Quadra', 'Oficina Técnica']
+              .map((rt) => `<option value="${rt}" ${item.room_type === rt ? 'selected' : ''}>${rt}</option>`)
+              .join('')}
+          </select>
+        </label>
+        <label>Capacidade<input name="capacity" type="number" min="1" value="${item.capacity || 40}" required></label>`;
+    } else if (kind === 'requirements') {
+      title = `Editar carga: ${item.class_name} · ${item.subject_name}`;
+      fieldsHtml = `
+        <label>Professor
+          <select name="teacher_id">
+            <option value="">Sem professor</option>
+            ${DATA.teachers.map((t) => `<option value="${t.id}" ${t.id === item.teacher_id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}
+          </select>
+        </label>
+        <label>Aulas por semana<input name="lessons_per_week" type="number" min="1" max="45" value="${item.lessons_per_week}" required></label>
+        <label>Sala vinculada
+          <select name="room_id">
+            <option value="">Sala não definida</option>
+            ${DATA.rooms.map((r) => `<option value="${r.id}" ${r.id === item.room_id ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}
+          </select>
+        </label>`;
+    } else if (kind === 'syllabi') {
+      title = `Editar ementa: ${item.name}`;
+      const rawLines = (item.items || [])
+        .map((it) => [it.subject_name, it.weekly_lessons, it.category, it.room_type].filter(Boolean).join('; '))
+        .join('\n');
+      fieldsHtml = `
+        <label>Nome do curso<input name="name" value="${esc(item.name)}" required></label>
+        <label>Modalidade
+          <select name="modality">
+            ${['EMTI Profissional SEE-MG (Integral 45h)', 'EMTI Propedêutico SEE-MG (Integral 45h)', 'EFTI Anos Finais SEE-MG (Integral 45h)', 'Técnico Integrado SEE-MG', 'Técnico Concomitante SEE-MG', 'Ensino Médio BNCC', 'Ensino Fundamental BNCC']
+              .map((m) => `<option value="${m}" ${item.modality === m ? 'selected' : ''}>${m}</option>`)
+              .join('')}
+          </select>
+        </label>
+        <label>Observação / Resolução<input name="description" value="${esc(item.description || '')}"></label>
+        <label>Componentes (1 por linha)<textarea name="raw_text" rows="6" required>${esc(rawLines)}</textarea></label>`;
+    }
+
+    openModal({
+      title,
+      bodyHtml: `<form id="editRecordForm" class="modal-form" onsubmit="HIE.submitEditModal(event, '${kind}', ${id})">${fieldsHtml}</form>`,
+      footHtml: `
+        <button type="button" class="btn light" onclick="HIE.closeModal(false)">Cancelar</button>
+        <button type="submit" form="editRecordForm" class="btn primary">Salvar alterações</button>
+      `
+    });
+  }
+
+  // ===== Public actions exposed on window.HIE =====
+  const HIE = {
+    tab,
+    syncClassLevelOptions,
+    closeModal,
+    openEditModal,
+    togglePrintPageBreak,
+
+    toggleTheme() {
+      const next = document.documentElement.classList.contains('dark') ? 'light' : 'dark';
+      localStorage.setItem(THEME_KEY, next);
+      applyTheme(next);
+    },
+
+    goFix(targetTab, filterMissingTeacher) {
+      tab(targetTab);
+      if (targetTab === 'loads') {
+        const chk = document.getElementById('filterLoadMissing');
+        if (chk) chk.checked = Boolean(filterMissingTeacher);
+        renderRequirements();
+      }
+    },
+
+    onFilterChange() {
+      if (!DATA) return;
+      const totalSlots = (Number(DATA.settings.days_per_week) || 5) * (Number(DATA.settings.periods_per_day) || 6);
+      renderList('classes', totalSlots);
+      renderList('subjects', totalSlots);
+      renderList('teachers', totalSlots);
+      renderList('rooms', totalSlots);
+      renderRequirements();
+    },
+
+    async submitEditModal(e, kind, id) {
+      e.preventDefault();
+      const payload = Object.fromEntries(new FormData(e.target).entries());
+      try {
+        await window.HIEStore.updateItem(kind, id, payload);
+        closeModal(true);
+        await refresh();
+        toast('Registro atualizado com sucesso.');
+      } catch (err) {
+        toast(err.message, true);
+      }
+    },
+
+    setScheduleView(view) {
+      scheduleView = view;
+      selectedSlot = null;
+      document.querySelectorAll('.view-btn').forEach((b) => {
+        b.classList.toggle('active', b.dataset.view === view);
+      });
+      updateScheduleFilterOptions();
+      renderSchedule();
+    },
+
+    renderSchedule,
+
+    cancelSelection() {
+      selectedSlot = null;
+      renderSchedule();
+    },
+
+    async onSlotClick(classId, day, period) {
+      if (scheduleView !== 'class') return;
+      const lesson = DATA.timetable.find((a) => a.class_id === classId && a.day === day && a.period === period);
+
+      if (!selectedSlot) {
+        if (!lesson) return;
+        if (lesson.locked) {
+          toast('Esta aula está travada. Clique no cadeado para destravá-la.', true);
+          return;
+        }
+        selectedSlot = { classId, day, period };
+        renderSchedule();
+        return;
+      }
+
+      if (selectedSlot.classId === classId && selectedSlot.day === day && selectedSlot.period === period) {
+        selectedSlot = null;
+        renderSchedule();
+        return;
+      }
+
+      if (selectedSlot.classId !== classId) {
+        // Switch selection to the newly clicked class's lesson
+        if (lesson && !lesson.locked) {
+          selectedSlot = { classId, day, period };
+        } else {
+          selectedSlot = null;
+        }
+        renderSchedule();
+        return;
+      }
+
+      try {
+        const res = await window.HIEStore.moveOrSwapLesson(
+          classId,
+          selectedSlot.day,
+          selectedSlot.period,
+          day,
+          period
+        );
+        selectedSlot = null;
+        await refresh();
+        if (!res.noop) {
+          toast(res.isSwap ? 'Aulas trocadas com sucesso.' : 'Aula movida com sucesso.');
+        }
+      } catch (err) {
+        toast(err.message, true);
+      }
+    },
+
+    onSlotDragStart(e, classId, day, period) {
+      dragSource = { classId, day, period };
+      selectedSlot = { classId, day, period };
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', `${classId}_${day}_${period}`);
+    },
+
+    onSlotDragOver(e) {
+      if (dragSource) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+      }
+    },
+
+    onSlotDragEnd() {
+      dragSource = null;
+      selectedSlot = null;
+      renderSchedule();
+    },
+
+    async onSlotDrop(e, classId, day, period) {
+      e.preventDefault();
+      const src = dragSource;
+      dragSource = null;
+      selectedSlot = null;
+      if (!src || src.classId !== classId) {
+        renderSchedule();
+        return;
+      }
+      try {
+        const res = await window.HIEStore.moveOrSwapLesson(classId, src.day, src.period, day, period);
+        await refresh();
+        if (!res.noop) {
+          toast(res.isSwap ? 'Aulas trocadas com sucesso.' : 'Aula movida com sucesso.');
+        }
+      } catch (err) {
+        renderSchedule();
+        toast(err.message, true);
+      }
+    },
+
+    async toggleLock(classId, day, period) {
+      try {
+        const res = await window.HIEStore.toggleLockLesson(classId, day, period);
+        if (selectedSlot && selectedSlot.classId === classId && selectedSlot.day === day && selectedSlot.period === period) {
+          selectedSlot = null;
+        }
+        await refresh();
+        toast(res.locked ? 'Aula travada — será preservada ao gerar novamente.' : 'Aula destravada.');
+      } catch (err) {
+        toast(err.message, true);
+      }
+    },
+
+    async unlockAllLessons() {
+      const ok = await confirmModal('Destravar todas as aulas', 'Deseja destravar todas as aulas fixas da grade?', 'Destravar todas');
+      if (!ok) return;
+      try {
+        await window.HIEStore.unlockAllLessons();
+        await refresh();
+        toast('Todas as aulas foram destravadas.');
+      } catch (err) {
+        toast(err.message, true);
+      }
+    },
+
+    async add(e, kind) {
+      e.preventDefault();
+      const payload = Object.fromEntries(new FormData(e.target).entries());
+      try {
+        await window.HIEStore.createItem(kind, payload);
+        e.target.reset();
+        await refresh();
+        toast('Cadastro realizado.');
+      } catch (err) {
+        toast(err.message, true);
+      }
+    },
+
+    async removeItem(kind, id) {
+      const ok = await confirmModal('Excluir registro', 'Confirma a exclusão deste registro? Esta ação não pode ser desfeita.', 'Excluir', true);
+      if (!ok) return;
+      try {
+        await window.HIEStore.deleteItem(kind, id);
+        await refresh();
+        toast('Registro excluído.');
+      } catch (err) {
+        toast(err.message, true);
+      }
+    },
+
+    toggleTeacherPeriods(teacherId) {
+      if (expandedTeachers.has(teacherId)) expandedTeachers.delete(teacherId);
+      else expandedTeachers.add(teacherId);
+      renderAvailability();
+    },
+
+    async toggleDayAvailability(teacherId, day, blocked) {
+      try {
+        const periods = window.HIEEngine.getMaxPeriods(DATA.settings, DATA.classes);
+        await window.HIEStore.setDayAvailability(teacherId, day, periods, blocked);
+        await refresh();
+        toast('Disponibilidade atualizada.');
+      } catch (err) {
+        toast(err.message, true);
+      }
+    },
+
+    async togglePeriodAvailability(teacherId, day, period, currentlyBlocked) {
+      try {
+        await window.HIEStore.setAvailability(teacherId, day, period, currentlyBlocked);
+        await refresh();
+      } catch (err) {
+        toast(err.message, true);
+      }
+    },
+
+    async generate() {
+      try {
+        selectedSlot = null;
+        const res = await window.HIEStore.generateSchedule();
+        await refresh();
+        tab('schedule');
+        toast(res.message);
+      } catch (err) {
+        toast(err.message, true);
+      }
+    },
+
+    async assignRequirementTeacher(reqId, teacherId) {
+      try {
+        await window.HIEStore.updateRequirement(reqId, { teacher_id: teacherId || null });
+        await refresh();
+        toast('Professor atualizado na carga horária.');
+      } catch (err) {
+        toast(err.message, true);
+      }
+    },
+
+    applySeeMgPreset(preset = 'integral9') {
+      const setV = (id, v) => {
+        const el = document.getElementById(id);
+        if (el) el.value = String(v);
+      };
+      const chk = document.getElementById('seeMgStrict');
+      if (chk) chk.checked = true;
+
+      setV('days', 5);
+      setV('periods', 6);
+      setV('shiftRule_Noite', 'medio');
+      setV('shiftPeriods_Manhã', 6);
+      setV('shiftPeriods_Tarde', 6);
+      setV('shiftPeriods_Noite', 4);
+      setV('bellStartManha', '07:00');
+      setV('bellStartTarde', '13:00');
+      setV('bellStartNoite', '19:00');
+      setV('bellStartIntegral', '07:00');
+      setV('bellLessonMin', 50);
+      setV('bellLessonMinNoite', 50);
+      setV('bellBreakAfter', 3);
+      setV('bellBreakMin', 15);
+      setV('bellNightBreakAfter', 2);
+      setV('bellNightBreakMin', 15);
+
+      if (preset === 'integral_medio') {
+        setV('shiftRule_Integral', 'medio');
+      } else if (preset === 'integral_fundamental') {
+        setV('shiftRule_Integral', 'fundamental');
+      } else if (preset === 'integral9') {
+        setV('shiftRule_Integral', 'both');
+      }
+
+      const intPeriods = preset === 'integral7' ? 7 : 9;
+      setV('shiftPeriods_Integral', intPeriods);
+      setV('bellIntB1After', 3);
+      setV('bellIntB1Min', 15);
+      setV('bellIntLunchAfter', intPeriods === 9 ? 5 : 4);
+      setV('bellIntLunchMin', intPeriods === 9 ? 70 : 60);
+      setV('bellIntB2After', intPeriods === 9 ? 7 : 0);
+      setV('bellIntB2Min', intPeriods === 9 ? 15 : 0);
+
+      const modeDesc =
+        preset === 'integral_medio'
+          ? 'Integral Apenas Médio (EMTI · 9 aulas/dia)'
+          : preset === 'integral_fundamental'
+          ? 'Integral Apenas Fundamental (EFTI · 9 aulas/dia)'
+          : `Integral ${intPeriods} aulas/dia`;
+      toast(`Padrão oficial SEE-MG aplicado: ${modeDesc}. Clique em "Salvar configurações".`);
+    },
+
+    fillSeeMgTemplate(kind = 'emti45') {
+      if (kind === 'emti45') {
+        document.getElementById('sylName').value = 'EMTI Profissional Desenvolvimento de Sistemas — 45h (SEE-MG)';
+        document.getElementById('sylModality').value = 'EMTI Profissional SEE-MG (Integral 45h)';
+        document.getElementById('sylDesc').value = 'Resolução SEE-MG Tempo Integral: 9 módulos-aula/dia (45 aulas/sem · 50 min)';
+        document.getElementById('sylRawText').value = [
+          'Língua Portuguesa; 5; BNCC',
+          'Matemática; 5; BNCC',
+          'Língua Inglesa; 2; BNCC',
+          'Arte; 1; BNCC',
+          'Educação Física; 2; BNCC; Quadra',
+          'História; 2; BNCC',
+          'Geografia; 2; BNCC',
+          'Filosofia / Sociologia; 2; BNCC',
+          'Biologia; 3; BNCC; Laboratório de Ciências',
+          'Física; 3; BNCC; Laboratório de Ciências',
+          'Química; 2; BNCC; Laboratório de Ciências',
+          'Desenvolvimento de Sistemas; 4; Técnico SEE-MG; Laboratório de Informática',
+          'Banco de Dados; 4; Técnico SEE-MG; Laboratório de Informática',
+          'Estudos Orientados; 4; Atividades Integradoras',
+          'Projeto de Vida; 2; Itinerário Formativo',
+          'Eletivas; 2; Eletiva'
+        ].join('\n');
+        toast('Modelo EMTI Integral 45h (SEE-MG) preenchido. Revise conforme a resolução vigente e salve.');
+        return;
+      }
+      if (kind === 'efti45') {
+        document.getElementById('sylName').value = 'EFTI Anos Finais (6º ao 9º ano) — 45h (SEE-MG)';
+        document.getElementById('sylModality').value = 'EFTI Anos Finais SEE-MG (Integral 45h)';
+        document.getElementById('sylDesc').value = 'Resolução SEE-MG Tempo Integral Anos Finais: 9 módulos-aula/dia (45 aulas/sem · 1.500h/ano)';
+        document.getElementById('sylRawText').value = [
+          'Língua Portuguesa; 6; BNCC',
+          'Matemática; 6; BNCC',
+          'Ciências; 4; BNCC; Laboratório de Ciências',
+          'História; 3; BNCC',
+          'Geografia; 3; BNCC',
+          'Língua Inglesa; 2; BNCC',
+          'Arte; 2; BNCC',
+          'Educação Física; 3; BNCC; Quadra',
+          'Ensino Religioso; 1; BNCC',
+          'Estudos Orientados; 5; Atividades Integradoras',
+          'Práticas Experimentais; 4; Atividades Integradoras; Laboratório de Ciências',
+          'Nivelamento e Acompanhamento; 4; Atividades Integradoras',
+          'Eletivas / Protagonismo; 2; Eletiva'
+        ].join('\n');
+        toast('Modelo EFTI Integral 45h (SEE-MG) preenchido. Revise conforme a resolução vigente e salve.');
+        return;
+      }
+      document.getElementById('sylName').value = 'Técnico Integrado em Desenvolvimento de Sistemas — 30h (SEE-MG)';
+      document.getElementById('sylModality').value = 'Técnico Integrado SEE-MG';
+      document.getElementById('sylDesc').value = 'Matriz de referência BNCC (FGB) + Formação Técnica SEE-MG (6 aulas/dia)';
+      document.getElementById('sylRawText').value = [
+        'Língua Portuguesa; 5; BNCC',
+        'Matemática; 5; BNCC',
+        'História; 3; BNCC',
+        'Geografia; 3; BNCC',
+        'Biologia; 4; BNCC; Laboratório de Ciências',
+        'Física; 4; BNCC; Laboratório de Ciências',
+        'Desenvolvimento de Sistemas; 4; Técnico SEE-MG; Laboratório de Informática',
+        'Banco de Dados; 2; Técnico SEE-MG; Laboratório de Informática'
+      ].join('\n');
+      toast('Modelo Técnico 30h (SEE-MG) preenchido. Ajuste conforme a matriz da sua escola e clique em Salvar.');
+    },
+
+    async loadSyllabusFile(file) {
+      if (!file) return;
+      try {
+        const text = await file.text();
+        document.getElementById('sylRawText').value = text.trim();
+        if (!document.getElementById('sylName').value.trim()) {
+          document.getElementById('sylName').value = file.name.replace(/\.[^.]+$/, '');
+        }
+        toast('Arquivo de ementa carregado no editor. Revise e salve.');
+      } catch (err) {
+        toast('Não foi possível ler o arquivo: ' + err.message, true);
+      }
+      document.getElementById('importSyllabusFile').value = '';
+    },
+
+    async addSyllabus(e) {
+      e.preventDefault();
+      const payload = Object.fromEntries(new FormData(e.target).entries());
+      try {
+        await window.HIEStore.createItem('syllabi', payload);
+        e.target.reset();
+        await refresh();
+        toast('Ementa do curso salva com sucesso.');
+      } catch (err) {
+        toast(err.message, true);
+      }
+    },
+
+    async applySyllabus(syllabusId) {
+      const sel = document.getElementById(`applySylClass_${syllabusId}`);
+      const classId = sel ? sel.value : '';
+      if (!classId) {
+        toast('Selecione uma turma antes de aplicar a ementa.', true);
+        return;
+      }
+      try {
+        const res = await window.HIEStore.applySyllabusToClass(syllabusId, classId);
+        await refresh();
+        tab('loads');
+        toast(res.message);
+      } catch (err) {
+        toast(err.message, true);
+      }
+    },
+
+    async saveSettings(e) {
+      e.preventDefault();
+      try {
+        const shift_rules = {};
+        const shift_periods = {};
+        for (const shift of window.HIEStore.SHIFTS) {
+          const sel = document.getElementById(`shiftRule_${shift}`);
+          shift_rules[shift] = sel ? sel.value : 'both';
+          const spEl = document.getElementById(`shiftPeriods_${shift}`);
+          if (spEl) shift_periods[shift] = Number(spEl.value) || 6;
+        }
+        const priority_rules = {
+          bncc_first_periods: document.getElementById('prioBnccFirst')?.checked !== false,
+          tech_double_blocks: document.getElementById('prioTechDouble')?.checked !== false,
+          avoid_bncc_consecutive: document.getElementById('prioAvoidBnccConsec')?.checked !== false,
+          minimize_teacher_gaps: document.getElementById('prioMinGaps')?.checked !== false
+        };
+        const bell_schedule = {
+          start_Manhã: document.getElementById('bellStartManha')?.value || '07:00',
+          start_Tarde: document.getElementById('bellStartTarde')?.value || '13:00',
+          start_Noite: document.getElementById('bellStartNoite')?.value || '19:00',
+          start_Integral: document.getElementById('bellStartIntegral')?.value || '07:00',
+          lesson_minutes: Number(document.getElementById('bellLessonMin')?.value) || 50,
+          lesson_minutes_Noite: Number(document.getElementById('bellLessonMinNoite')?.value) || 50,
+          break_after: Number(document.getElementById('bellBreakAfter')?.value ?? 3),
+          break_minutes: Number(document.getElementById('bellBreakMin')?.value ?? 15),
+          night_break_after: Number(document.getElementById('bellNightBreakAfter')?.value ?? 2),
+          night_break_minutes: Number(document.getElementById('bellNightBreakMin')?.value ?? 15),
+          integral_break1_after: Number(document.getElementById('bellIntB1After')?.value ?? 3),
+          integral_break1_minutes: Number(document.getElementById('bellIntB1Min')?.value ?? 15),
+          integral_lunch_after: Number(document.getElementById('bellIntLunchAfter')?.value ?? 5),
+          integral_lunch_minutes: Number(document.getElementById('bellIntLunchMin')?.value ?? 70),
+          integral_break2_after: Number(document.getElementById('bellIntB2After')?.value ?? 7),
+          integral_break2_minutes: Number(document.getElementById('bellIntB2Min')?.value ?? 15)
+        };
+        await window.HIEStore.saveSettings({
+          school_name: document.getElementById('schoolName').value,
+          days_per_week: document.getElementById('days').value,
+          periods_per_day: document.getElementById('periods').value,
+          see_mg_strict: document.getElementById('seeMgStrict')?.checked !== false,
+          shift_rules,
+          shift_periods,
+          priority_rules,
+          bell_schedule
+        });
+        await refresh();
+        toast('Configurações, horários e regras salvas.');
+      } catch (err) {
+        toast(err.message, true);
+      }
+    },
+
+    downloadTemplate() {
+      try {
+        window.HIEExcel.downloadTemplate(window.HIEStore.mode);
+      } catch (err) {
+        toast(err.message, true);
+      }
+    },
+
+    async importExcel(file) {
+      if (!file) return;
+      try {
+        const res = await window.HIEExcel.importExcel(file, window.HIEStore);
+        await refresh();
+        toast(res.message || 'Planilha importada com sucesso.');
+      } catch (err) {
+        toast(err.message, true);
+      }
+      document.getElementById('importFile').value = '';
+    },
+
+    exportExcel() {
+      try {
+        window.HIEExcel.exportExcel(DATA, window.HIEStore.mode);
+      } catch (err) {
+        toast(err.message, true);
+      }
+    },
+
+    printSchedule() {
+      if (!DATA.timetable.length) {
+        toast('Gere os horários antes de imprimir.', true);
+        return;
+      }
+      window.print();
+    },
+
+    async loadDemo() {
+      if (DATA && (DATA.classes.length || DATA.requirements.length)) {
+        const ok = await confirmModal(
+          'Carregar escola de exemplo (Regular)',
+          'Isso substituirá os dados atuais no navegador por uma escola de exemplo (Manhã + Tarde). Continuar?',
+          'Carregar exemplo'
+        );
+        if (!ok) return;
+      }
+      selectedSlot = null;
+      const res = window.HIEStore.loadDemoData();
+      await refresh();
+      toast(res.message);
+    },
+
+    async loadDemoIntegral(mode = 'medio') {
+      const isFund = mode === 'fundamental';
+      if (DATA && (DATA.classes.length || DATA.requirements.length)) {
+        const ok = await confirmModal(
+          isFund ? 'Carregar exemplo Integral Fundamental (EFTI)' : 'Carregar exemplo Integral Médio (EMTI)',
+          isFund
+            ? 'Isso substituirá os dados atuais por 2 turmas EFTI (Apenas Fundamental Integral · 9 aulas/dia · 45 aulas/sem). Continuar?'
+            : 'Isso substituirá os dados atuais por 2 turmas EMTI (Apenas Médio Integral · 9 aulas/dia · 45 aulas/sem). Continuar?',
+          isFund ? 'Carregar EFTI Integral' : 'Carregar EMTI Integral'
+        );
+        if (!ok) return;
+      }
+      selectedSlot = null;
+      const res = window.HIEStore.loadDemoIntegralData(mode);
+      await refresh();
+      toast(res.message);
+    },
+
+    exportJson() {
+      window.HIEStore.exportJson();
+      toast('Backup JSON exportado.');
+    },
+
+    async importJson(file) {
+      if (!file) return;
+      try {
+        const res = await window.HIEStore.importJson(file);
+        await refresh();
+        toast(res.message);
+      } catch (err) {
+        toast(err.message, true);
+      }
+      document.getElementById('importJsonFile').value = '';
+    },
+
+    async clearAll() {
+      const ok = await confirmModal(
+        'Limpar todos os dados',
+        'Tem certeza que deseja apagar todos os cadastros e horários salvos neste navegador? Faça um backup JSON antes se desejar preservar os dados.',
+        'Apagar tudo',
+        true
+      );
+      if (!ok) return;
+      selectedSlot = null;
+      window.HIEStore.clearAll();
+      await refresh();
+      toast('Todos os dados foram limpos.');
+    }
+  };
+
+  window.HIE = HIE;
+
+  document.querySelectorAll('.tab').forEach((b) => {
+    b.addEventListener('click', () => tab(b.dataset.tab));
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      const modal = document.getElementById('hieModal');
+      if (modal && !modal.hidden) closeModal(false);
+      else if (selectedSlot) HIE.cancelSelection();
+    }
+  });
+
+  document.getElementById('hieModal')?.addEventListener('click', (e) => {
+    if (e.target.id === 'hieModal') closeModal(false);
+  });
+
+  initTheme();
+  refresh().catch((e) => toast(e.message, true));
+})();

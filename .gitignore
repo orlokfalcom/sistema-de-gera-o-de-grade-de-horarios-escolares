@@ -1,0 +1,17 @@
+# Python / Flask local
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+hie.db
+hie.db-journal
+
+# Build / Pages staging
+_site/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

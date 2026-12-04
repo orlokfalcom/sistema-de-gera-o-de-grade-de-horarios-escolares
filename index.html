@@ -1,0 +1,683 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="HIE — Horário Inteligente Escolar: ementas BNCC e Técnico SEE-MG, regras administrativas por turno, disponibilidade docente e exportação para Excel.">
+  <meta name="hie-mode" content="browser">
+  <title>HIE | Horário Inteligente Escolar</title>
+  <link rel="stylesheet" href="./static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brandmark">H</div>
+      <div>
+        <b>HIE</b>
+        <small id="schoolSubtitle">Horário Inteligente Escolar</small>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span class="status" id="modeStatus"><i></i> Modo Navegador · GitHub Pages</span>
+      <button class="btn light" type="button" onclick="HIEHelp.open()" title="Abrir Assistente de Ajuda e IA (atalho F1)">? Ajuda (F1)</button>
+      <button class="btn light icon-btn" type="button" id="themeToggle" onclick="HIE.toggleTheme()" title="Alternar modo claro/escuro" aria-label="Alternar tema">☾</button>
+      <button class="btn light" type="button" onclick="HIE.downloadTemplate()">Modelo Excel</button>
+      <button class="btn primary" type="button" onclick="document.getElementById('importFile').click()">Importar Excel</button>
+      <input id="importFile" type="file" accept=".xlsx,.xls" hidden onchange="HIE.importExcel(this.files[0])">
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <div>
+        <div class="eyebrow">PLANEJAMENTO PEDAGÓGICO • BNCC &amp; TÉCNICO SEE-MG</div>
+        <h1>Organize a escola.<br><em>Otimize cada período.</em></h1>
+        <p>Cadastre ementas dos cursos, defina oferta por turno no perfil administrativo e distribua as aulas com prioridades da BNCC e da Formação Técnica SEE-MG.</p>
+      </div>
+      <div class="hero-card">
+        <div class="spark">✦</div>
+        <b>Motor de otimização</b>
+        <span>Prioriza BNCC nos primeiros horários, agrupa blocos práticos do Técnico SEE-MG e elimina conflitos de turmas, professores e salas.</span>
+      </div>
+    </section>
+
+    <section class="stats" id="stats"></section>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="overview">Visão geral</button>
+      <button class="tab" data-tab="syllabi">Ementas (BNCC / SEE-MG)</button>
+      <button class="tab" data-tab="classes">Turmas</button>
+      <button class="tab" data-tab="subjects">Disciplinas</button>
+      <button class="tab" data-tab="teachers">Professores</button>
+      <button class="tab" data-tab="rooms">Salas</button>
+      <button class="tab" data-tab="loads">Cargas horárias</button>
+      <button class="tab" data-tab="schedule">Grade de horários</button>
+      <button class="tab" data-tab="settings">Configurações</button>
+    </nav>
+
+    <section id="overview" class="panel active">
+      <div class="section-head">
+        <div>
+          <div class="eyebrow">CENTRAL DE CONTROLE</div>
+          <h2>Painel da escola</h2>
+          <p>Cadastre ementas e turmas ou carregue uma escola de exemplo para testar a geração de horários.</p>
+        </div>
+        <div class="actions">
+          <button class="btn light big" type="button" onclick="HIE.loadDemo()">Exemplo Regular</button>
+          <button class="btn light big" type="button" onclick="HIE.loadDemoIntegral('medio')">Exemplo Integral Médio (EMTI)</button>
+          <button class="btn light big" type="button" onclick="HIE.loadDemoIntegral('fundamental')">Exemplo Integral Fund. (EFTI)</button>
+          <button class="btn primary big" type="button" onclick="HIE.generate()">✦ Gerar horários</button>
+        </div>
+      </div>
+
+      <div class="overview-grid">
+        <article class="info-card">
+          <span class="icon">01</span>
+          <h3>Ementas dos cursos</h3>
+          <p>Importe ou cole a matriz curricular BNCC e Técnico SEE-MG e aplique às turmas.</p>
+          <button class="text-btn" type="button" onclick="HIE.tab('syllabi')">Abrir ementas →</button>
+        </article>
+        <article class="info-card">
+          <span class="icon">02</span>
+          <h3>Turmas e turnos</h3>
+          <p>Cadastre turmas respeitando a oferta de Fundamental e Médio de cada turno.</p>
+          <button class="text-btn" type="button" onclick="HIE.tab('classes')">Abrir turmas →</button>
+        </article>
+        <article class="info-card">
+          <span class="icon">03</span>
+          <h3>Vincule professores</h3>
+          <p>Defina carga máxima e disponibilidade por dia ou por aula.</p>
+          <button class="text-btn" type="button" onclick="HIE.tab('teachers')">Abrir professores →</button>
+        </article>
+        <article class="info-card">
+          <span class="icon">04</span>
+          <h3>Defina as cargas</h3>
+          <p>Associe professores e salas às aulas vindas da ementa ou cadastradas manualmente.</p>
+          <button class="text-btn" type="button" onclick="HIE.tab('loads')">Configurar cargas →</button>
+        </article>
+      </div>
+
+      <div id="healthPanel" class="health-panel"></div>
+      <div id="shiftSummary" class="shift-summary"></div>
+
+      <div class="notice">
+        <b>Importante sobre a matriz curricular</b>
+        <p>O HIE não presume uma matriz única para todas as escolas. Cadastre ou importe a ementa/matriz oficial vigente da rede (como resoluções da SEE-MG e BNCC), etapa, ano letivo e curso.</p>
+      </div>
+    </section>
+
+    <section id="syllabi" class="panel">
+      <div class="section-head">
+        <div>
+          <div class="eyebrow">MATRIZ CURRICULAR • BNCC &amp; TÉCNICO SEE-MG</div>
+          <h2>Ementas dos cursos</h2>
+          <p>Cadastre ou importe a ementa de cada curso (texto, CSV ou matriz colada) e aplique automaticamente às turmas respeitando as prioridades da BNCC e do Técnico SEE-MG.</p>
+        </div>
+        <div class="actions">
+          <button class="btn light" type="button" onclick="HIE.fillSeeMgTemplate('emti45')">Modelo EMTI Integral 45h</button>
+          <button class="btn light" type="button" onclick="HIE.fillSeeMgTemplate('efti45')">Modelo EFTI Integral 45h</button>
+          <button class="btn light" type="button" onclick="HIE.fillSeeMgTemplate('tech30')">Modelo Técnico 30h</button>
+          <button class="btn light" type="button" onclick="document.getElementById('importSyllabusFile').click()">Importar arquivo (.txt/.csv)</button>
+          <input id="importSyllabusFile" type="file" accept=".txt,.csv" hidden onchange="HIE.loadSyllabusFile(this.files[0])">
+        </div>
+      </div>
+
+      <form class="syllabus-form" onsubmit="HIE.addSyllabus(event)">
+        <div class="form-grid syllabus-head-grid">
+          <input id="sylName" name="name" placeholder="Nome do curso (ex.: Técnico em Informática — SEE-MG)" required>
+          <select id="sylModality" name="modality">
+            <option value="EMTI Profissional SEE-MG (Integral 45h)">EMTI Profissional SEE-MG (Integral 45h)</option>
+            <option value="EMTI Propedêutico SEE-MG (Integral 45h)">EMTI Propedêutico SEE-MG (Integral 45h)</option>
+            <option value="EFTI Anos Finais SEE-MG (Integral 45h)">EFTI Anos Finais SEE-MG (Integral 45h)</option>
+            <option value="Técnico Integrado SEE-MG">Técnico Integrado SEE-MG</option>
+            <option value="Técnico Concomitante SEE-MG">Técnico Concomitante / Subsequente SEE-MG</option>
+            <option value="Ensino Médio BNCC">Ensino Médio Regular (BNCC)</option>
+            <option value="Ensino Fundamental BNCC">Ensino Fundamental (BNCC)</option>
+          </select>
+          <input id="sylDesc" name="description" placeholder="Observação / Resolução SEE-MG (opcional)">
+        </div>
+        <label class="textarea-label">
+          <span>Componentes da ementa — 1 por linha no formato: <code>Disciplina; Aulas/sem (ou Horas anuais ex.: 160h); Origem (BNCC / Técnico SEE-MG / Itinerário); Laboratório (opcional)</code></span>
+          <textarea id="sylRawText" name="raw_text" rows="6" placeholder="Língua Portuguesa; 5; BNCC&#10;Matemática; 200h; BNCC&#10;Desenvolvimento de Sistemas; 4; Técnico SEE-MG; Laboratório de Informática&#10;Banco de Dados; 120h; Técnico SEE-MG; Laboratório de Informática" required></textarea>
+        </label>
+        <div class="actions">
+          <button class="btn primary" type="submit">Salvar ementa do curso</button>
+        </div>
+      </form>
+
+      <div class="subhead">
+        <h3>Ementas cadastradas</h3>
+        <p>Selecione uma turma e clique em “Aplicar à turma” para criar as disciplinas e cargas horárias automaticamente.</p>
+      </div>
+      <div id="syllabiList" class="data-list"></div>
+    </section>
+
+    <section id="classes" class="panel">
+      <div class="section-head">
+        <div>
+          <h2>Turmas</h2>
+          <p>Cadastre cada turma que receberá uma grade.</p>
+        </div>
+      </div>
+      <form class="form-grid" onsubmit="HIE.add(event,'classes')">
+        <input name="name" placeholder="Ex.: 1º EM A" required>
+        <select name="shift" id="classShift" onchange="HIE.syncClassLevelOptions()">
+          <option value="Manhã">Manhã</option>
+          <option value="Tarde">Tarde</option>
+          <option value="Noite">Noite</option>
+          <option value="Integral">Integral</option>
+        </select>
+        <select name="level" id="classLevel">
+          <option value="Ensino Fundamental">Ensino Fundamental</option>
+          <option value="Ensino Médio" selected>Ensino Médio</option>
+          <option value="Curso Técnico">Curso Técnico</option>
+          <option value="Educação Profissional">Educação Profissional</option>
+        </select>
+        <input name="year" placeholder="Ano letivo (ex.: 2026)">
+        <button class="btn primary" id="addClassBtn">Adicionar turma</button>
+      </form>
+      <div id="shiftRuleHint" class="shift-hint"></div>
+      <div class="filter-bar">
+        <input type="search" id="search_classes" placeholder="Buscar turma por nome, etapa ou turno..." oninput="HIE.onFilterChange()">
+      </div>
+      <div id="classesList" class="data-list"></div>
+    </section>
+
+    <section id="subjects" class="panel">
+      <div class="section-head">
+        <div>
+          <h2>Disciplinas e componentes</h2>
+          <p>Classifique por área e origem curricular (BNCC, Técnico SEE-MG, Itinerário).</p>
+        </div>
+      </div>
+      <form class="form-grid" onsubmit="HIE.add(event,'subjects')">
+        <input name="name" placeholder="Nome da disciplina" required>
+        <input name="area" placeholder="Área do conhecimento">
+        <select name="category">
+          <option value="BNCC">BNCC</option>
+          <option value="Formação Geral Básica">Formação Geral Básica</option>
+          <option value="Técnico SEE-MG">Técnico SEE-MG</option>
+          <option value="Atividades Integradoras">Atividades Integradoras (Integral SEE-MG)</option>
+          <option value="Itinerário Formativo">Itinerário Formativo</option>
+          <option value="Curso Técnico">Curso Técnico</option>
+          <option value="Eletiva">Eletiva</option>
+        </select>
+        <select name="room_type">
+          <option value="">Sem sala especial</option>
+          <option>Laboratório de Informática</option>
+          <option>Laboratório de Ciências</option>
+          <option>Quadra</option>
+          <option>Oficina Técnica</option>
+        </select>
+        <button class="btn primary">Adicionar disciplina</button>
+      </form>
+      <div class="filter-bar">
+        <input type="search" id="search_subjects" placeholder="Buscar disciplina por nome, área ou categoria..." oninput="HIE.onFilterChange()">
+      </div>
+      <div id="subjectsList" class="data-list"></div>
+    </section>
+
+    <section id="teachers" class="panel">
+      <div class="section-head">
+        <div>
+          <h2>Professores</h2>
+          <p>Cadastre docentes, limite semanal de aulas e disponibilidade.</p>
+        </div>
+      </div>
+      <form class="form-grid" onsubmit="HIE.add(event,'teachers')">
+        <input name="name" placeholder="Nome do professor" required>
+        <input name="email" type="email" placeholder="E-mail (opcional)">
+        <input name="max_weekly" type="number" min="1" max="48" value="16" list="pebLoads" placeholder="Regência/sem (PEB: 16, 24 ou 32)" title="SEE-MG Lei 20.592/2012: 1 cargo PEB = 16 aulas (+8h extraclasse); 2 cargos = 32 aulas">
+        <datalist id="pebLoads">
+          <option value="16">16 aulas — 1 Cargo PEB (24h)</option>
+          <option value="24">24 aulas — 1 Cargo + Extensão</option>
+          <option value="32">32 aulas — 2 Cargos PEB / Teto Regência</option>
+        </datalist>
+        <button class="btn primary">Adicionar professor</button>
+      </form>
+      <div class="filter-bar">
+        <input type="search" id="search_teachers" placeholder="Buscar professor por nome ou e-mail..." oninput="HIE.onFilterChange()">
+      </div>
+      <div id="teachersList" class="data-list"></div>
+
+      <div class="subhead">
+        <h3>Disponibilidade semanal</h3>
+        <p>Marque os dias inteiros em que o professor NÃO pode trabalhar ou clique em “Por aula” para bloquear períodos específicos.</p>
+      </div>
+      <div class="availability" id="availability"></div>
+    </section>
+
+    <section id="rooms" class="panel">
+      <div class="section-head">
+        <div>
+          <h2>Salas e ambientes</h2>
+          <p>Cadastre salas comuns, laboratórios e espaços especiais.</p>
+        </div>
+      </div>
+      <form class="form-grid" onsubmit="HIE.add(event,'rooms')">
+        <input name="name" placeholder="Ex.: Laboratório 1" required>
+        <select name="room_type">
+          <option>Sala comum</option>
+          <option>Laboratório de Informática</option>
+          <option>Laboratório de Ciências</option>
+          <option>Quadra</option>
+          <option>Oficina Técnica</option>
+        </select>
+        <input name="capacity" type="number" min="1" value="40" placeholder="Capacidade">
+        <button class="btn primary">Adicionar ambiente</button>
+      </form>
+      <div class="filter-bar">
+        <input type="search" id="search_rooms" placeholder="Buscar sala por nome ou tipo..." oninput="HIE.onFilterChange()">
+      </div>
+      <div id="roomsList" class="data-list"></div>
+    </section>
+
+    <section id="loads" class="panel">
+      <div class="section-head">
+        <div>
+          <h2>Cargas horárias</h2>
+          <p>Associe turma, disciplina, professor e quantidade semanal. Cargas importadas de ementas permitem vincular o professor diretamente na lista abaixo.</p>
+        </div>
+      </div>
+      <form class="form-grid load-form" onsubmit="HIE.add(event,'requirements')">
+        <select name="class_id" id="loadClass" required></select>
+        <select name="subject_id" id="loadSubject" required></select>
+        <select name="teacher_id" id="loadTeacher" required></select>
+        <input name="lessons_per_week" type="number" min="1" max="45" placeholder="Aulas/sem" required>
+        <select name="room_id" id="loadRoom"><option value="">Sala não definida</option></select>
+        <button class="btn primary">Vincular carga</button>
+      </form>
+      <div class="filter-bar loads-filter-bar">
+        <input type="search" id="search_loads" placeholder="Buscar disciplina, turma ou professor..." oninput="HIE.onFilterChange()">
+        <select id="filterLoadClass" onchange="HIE.onFilterChange()"><option value="">Todas as turmas</option></select>
+        <select id="filterLoadTeacher" onchange="HIE.onFilterChange()"><option value="">Todos os professores</option></select>
+        <label class="filter-check">
+          <input type="checkbox" id="filterLoadMissing" onchange="HIE.onFilterChange()">
+          <span>Sem professor</span>
+        </label>
+      </div>
+      <div id="requirementsList" class="data-list"></div>
+    </section>
+
+    <section id="schedule" class="panel">
+      <div class="section-head">
+        <div>
+          <h2>Grade de horários</h2>
+          <p>Visualize a distribuição por turma, professor ou sala com destaque de prioridade BNCC e Técnico SEE-MG.</p>
+        </div>
+        <div class="actions">
+          <div class="view-switcher">
+            <button type="button" class="view-btn active" data-view="class" onclick="HIE.setScheduleView('class')">Por Turma</button>
+            <button type="button" class="view-btn" data-view="teacher" onclick="HIE.setScheduleView('teacher')">Por Professor</button>
+            <button type="button" class="view-btn" data-view="room" onclick="HIE.setScheduleView('room')">Por Sala</button>
+          </div>
+          <select id="scheduleFilter" onchange="HIE.renderSchedule()">
+            <option value="">Todas as turmas</option>
+          </select>
+          <button class="btn light" type="button" id="unlockAllBtn" style="display:none" onclick="HIE.unlockAllLessons()">🔓 Destravar todas</button>
+          <label class="print-opt" title="Imprime cada turma ou professor em uma folha separada">
+            <input type="checkbox" id="printOnePerPage" checked onchange="HIE.togglePrintPageBreak()">
+            <span>1 pág./grade</span>
+          </label>
+          <button class="btn light" type="button" onclick="HIE.printSchedule()">Imprimir / PDF</button>
+          <button class="btn light" type="button" onclick="HIE.exportExcel()">Exportar Excel</button>
+          <button class="btn primary" type="button" onclick="HIE.generate()">Gerar novamente</button>
+        </div>
+      </div>
+      <div id="scheduleSummary"></div>
+      <div id="scheduleInteractiveHint" class="interactive-hint" style="display:none">
+        <span><b>Edição interativa:</b> arraste uma aula (ou clique nela e depois no destino) para mover/trocar com validação de conflitos em tempo real. Clique no cadeado <b>🔓/🔒</b> para fixar aulas antes de gerar novamente.</span>
+        <button type="button" class="text-btn" id="cancelMoveBtn" style="display:none" onclick="HIE.cancelSelection()">Cancelar seleção</button>
+      </div>
+      <div id="scheduleGrid"></div>
+      <div id="teacherAnalytics"></div>
+      <div id="scheduleEmpty" class="empty">Ainda não há horários gerados. Cadastre as cargas (ou clique em “Carregar exemplo” na Visão geral) e clique em “Gerar horários”.</div>
+    </section>
+
+    <section id="settings" class="panel">
+      <div class="section-head">
+        <div>
+          <h2>Configurações e Perfil Administrativo</h2>
+          <p>Defina o nome da escola, períodos diários, etapas permitidas por turno e prioridades pedagógicas BNCC / Técnico SEE-MG.</p>
+        </div>
+      </div>
+      <form class="settings-wrapper" onsubmit="HIE.saveSettings(event)">
+        <div class="seemy-banner">
+          <label class="seemy-toggle">
+            <input type="checkbox" id="seeMgStrict" checked>
+            <div>
+              <b>Conformidade obrigatória com as Resoluções SEE-MG</b>
+              <small>Garante 5 dias letivos (200 dias/40 semanas), módulo-aula de 50 min (45/50 min no Noturno), EF Regular 5 aulas/dia (25/sem), EM Diurno 6 aulas/dia (30/sem), Noturno 4–5 aulas (somente EM/Prof.), Integral 9 ou 7 aulas/dia com Almoço Pedagógico (60–80 min) e intervalos regulamentares.</small>
+            </div>
+          </label>
+        </div>
+
+        <div class="settings-form">
+          <label>Nome da escola
+            <input id="schoolName" placeholder="Nome da instituição">
+          </label>
+          <label>Dias por semana (SEE-MG: 5 dias)
+            <select id="days">
+              <option value="5">5 dias (Seg–Sex · 40 semanas)</option>
+              <option value="6">6 dias (Seg–Sáb · excepcional)</option>
+            </select>
+          </label>
+          <label>Aulas/dia padrão (Diurno EM: 6)
+            <input id="periods" type="number" min="4" max="12" value="6">
+          </label>
+          <button class="btn primary">Salvar configurações</button>
+        </div>
+
+        <div class="subhead">
+          <h3>Oferta por turno (Perfil Administrativo)</h3>
+          <p>Especifique se cada turno oferece Ensino Fundamental e Médio, apenas Fundamental, apenas Médio ou se está inativo.</p>
+        </div>
+        <div class="shift-rules-grid">
+          <label>Turno Manhã
+            <select id="shiftRule_Manhã">
+              <option value="both">Fundamental e Médio</option>
+              <option value="fundamental">Apenas Fundamental</option>
+              <option value="medio">Apenas Médio</option>
+              <option value="none">Turno inativo</option>
+            </select>
+          </label>
+          <label>Turno Tarde
+            <select id="shiftRule_Tarde">
+              <option value="both">Fundamental e Médio</option>
+              <option value="fundamental">Apenas Fundamental</option>
+              <option value="medio">Apenas Médio</option>
+              <option value="none">Turno inativo</option>
+            </select>
+          </label>
+          <label>Turno Noite
+            <select id="shiftRule_Noite">
+              <option value="both">Fundamental e Médio</option>
+              <option value="fundamental">Apenas Fundamental</option>
+              <option value="medio">Apenas Médio</option>
+              <option value="none">Turno inativo</option>
+            </select>
+          </label>
+          <label>Turno Integral (EMTI / EFTI)
+            <select id="shiftRule_Integral">
+              <option value="both">Fundamental e Médio (EFTI e EMTI)</option>
+              <option value="medio">Apenas Médio (EMTI — SEE-MG)</option>
+              <option value="fundamental">Apenas Fundamental (EFTI — SEE-MG)</option>
+              <option value="none">Turno inativo</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="subhead">
+          <h3>Prioridades pedagógicas (BNCC e Técnico SEE-MG)</h3>
+          <p>Defina como o motor de otimização prioriza os componentes da Base Nacional Comum Curricular e os blocos práticos da Formação Técnica SEE-MG.</p>
+        </div>
+        <div class="priority-rules-grid">
+          <label class="check-card">
+            <input type="checkbox" id="prioBnccFirst" checked>
+            <div>
+              <b>Priorizar BNCC / FGB nos primeiros horários</b>
+              <small>Concentra Matemática, Português e demais componentes BNCC na primeira metade do turno (maior foco cognitivo).</small>
+            </div>
+          </label>
+          <label class="check-card">
+            <input type="checkbox" id="prioTechDouble" checked>
+            <div>
+              <b>Blocos práticos geminados (Técnico SEE-MG)</b>
+              <small>Incentiva pares de 2 aulas seguidas em disciplinas técnicas/laboratoriais e evita 3 ou mais seguidas.</small>
+            </div>
+          </label>
+          <label class="check-card">
+            <input type="checkbox" id="prioAvoidBnccConsec" checked>
+            <div>
+              <b>Evitar aulas consecutivas na BNCC</b>
+              <small>Distribui aulas da mesma disciplina BNCC em dias distintos ao longo da semana.</small>
+            </div>
+          </label>
+          <label class="check-card">
+            <input type="checkbox" id="prioMinGaps" checked>
+            <div>
+              <b>Minimizar janelas dos professores</b>
+              <small>Agrupa as aulas do professor no mesmo turno/dia para reduzir horários ociosos entre aulas.</small>
+            </div>
+          </label>
+        </div>
+
+        <div class="subhead">
+          <h3>Módulos-aula por dia em cada turno (Resoluções SEE-MG)</h3>
+          <p>Ensino Fundamental Regular (Manhã/Tarde) usa automaticamente 5 aulas/dia (25/sem) quando a conformidade SEE-MG está ativa; Ensino Médio Diurno usa 6 aulas/dia (30/sem); Noturno 4–5 aulas; Integral EMTI/EFTI 9 aulas (45/sem) ou 7 aulas (35/sem).</p>
+        </div>
+        <div class="preset-bar">
+          <button type="button" class="btn light small-btn" onclick="HIE.applySeeMgPreset('integral_medio')">✦ Integral Apenas Médio (EMTI · 9 aulas)</button>
+          <button type="button" class="btn light small-btn" onclick="HIE.applySeeMgPreset('integral_fundamental')">✦ Integral Apenas Fundamental (EFTI · 9 aulas)</button>
+          <button type="button" class="btn light small-btn" onclick="HIE.applySeeMgPreset('integral9')">✦ Integral Ambos (EMTI + EFTI · 9 aulas)</button>
+          <button type="button" class="btn light small-btn" onclick="HIE.applySeeMgPreset('integral7')">✦ Integral 7 aulas (35h/sem)</button>
+        </div>
+        <div class="shift-rules-grid">
+          <label>Manhã (SEE-MG: 5 EF / 6 EM)
+            <input id="shiftPeriods_Manhã" type="number" min="1" max="12" value="6">
+          </label>
+          <label>Tarde (SEE-MG: 5 EF / 6 EM)
+            <input id="shiftPeriods_Tarde" type="number" min="1" max="12" value="6">
+          </label>
+          <label>Noite (SEE-MG: 4 ou 5 EM)
+            <input id="shiftPeriods_Noite" type="number" min="1" max="12" value="4">
+          </label>
+          <label>Integral EMTI/EFTI (SEE-MG: 9 ou 7)
+            <input id="shiftPeriods_Integral" type="number" min="1" max="12" value="9">
+          </label>
+        </div>
+
+        <div class="subhead">
+          <h3>Horários das aulas, intervalos e Almoço Pedagógico (SEE-MG)</h3>
+          <p>Módulo-aula Diurno/Integral: 50 min · Noturno: 50 ou 45 min · Intervalo Regular: 15–20 min · Intervalo Noturno: 10–15 min · Almoço Pedagógico Integral: 60–80 min.</p>
+        </div>
+        <div class="bell-grid">
+          <label>Início Manhã
+            <input id="bellStartManha" type="time" value="07:00">
+          </label>
+          <label>Início Tarde
+            <input id="bellStartTarde" type="time" value="13:00">
+          </label>
+          <label>Início Noite
+            <input id="bellStartNoite" type="time" value="19:00">
+          </label>
+          <label>Início Integral (EMTI/EFTI)
+            <input id="bellStartIntegral" type="time" value="07:00">
+          </label>
+          <label>Módulo Diurno/Integral (min)
+            <input id="bellLessonMin" type="number" min="20" max="120" value="50">
+          </label>
+          <label>Módulo Noturno (min: 50 ou 45)
+            <input id="bellLessonMinNoite" type="number" min="30" max="60" value="50">
+          </label>
+          <label>Intervalo Regular após aula nº
+            <input id="bellBreakAfter" type="number" min="0" max="11" value="3">
+          </label>
+          <label>Intervalo Regular (15–20 min)
+            <input id="bellBreakMin" type="number" min="0" max="90" value="15">
+          </label>
+          <label>Intervalo Noturno após aula nº
+            <input id="bellNightBreakAfter" type="number" min="0" max="11" value="2">
+          </label>
+          <label>Intervalo Noturno (10–15 min)
+            <input id="bellNightBreakMin" type="number" min="0" max="30" value="15">
+          </label>
+          <label>Integral: 1º Intervalo após aula nº
+            <input id="bellIntB1After" type="number" min="0" max="11" value="3">
+          </label>
+          <label>Integral: 1º Intervalo (15–20 min)
+            <input id="bellIntB1Min" type="number" min="0" max="60" value="15">
+          </label>
+          <label>Integral: Almoço após aula nº
+            <input id="bellIntLunchAfter" type="number" min="1" max="11" value="5">
+          </label>
+          <label>Integral: Almoço (60–80 min)
+            <input id="bellIntLunchMin" type="number" min="0" max="120" value="70">
+          </label>
+          <label>Integral: 2º Intervalo após aula nº
+            <input id="bellIntB2After" type="number" min="0" max="11" value="7">
+          </label>
+          <label>Integral: 2º Intervalo (15–20 min)
+            <input id="bellIntB2Min" type="number" min="0" max="60" value="15">
+          </label>
+        </div>
+      </form>
+
+      <div id="browserStorageTools" class="storage-tools">
+        <button class="btn light" type="button" onclick="HIE.exportJson()">Exportar backup (.json)</button>
+        <button class="btn light" type="button" onclick="document.getElementById('importJsonFile').click()">Restaurar backup (.json)</button>
+        <input id="importJsonFile" type="file" accept=".json" hidden onchange="HIE.importJson(this.files[0])">
+        <button class="btn light" type="button" onclick="HIE.loadDemo()">Carregar escola exemplo</button>
+        <button class="btn danger-btn" type="button" onclick="HIE.clearAll()">Limpar todos os dados</button>
+      </div>
+
+      <div class="notice">
+        <b>Como o otimizador decide?</b>
+        <p>As restrições obrigatórias são tratadas como bloqueios: turma, professor e sala não podem ocupar dois lugares no mesmo período; indisponibilidades e regras de turno são respeitadas; cargas semanais são integralmente atendidas. Na pontuação pedagógica, o motor prioriza disciplinas BNCC/FGB nos primeiros horários e agrupa aulas práticas do Técnico SEE-MG em blocos geminados de 2 períodos.</p>
+      </div>
+    </section>
+
+    <footer>
+      <span>HIE • Horário Inteligente Escolar</span>
+      <span>Pronto para GitHub Pages · dados salvos localmente no navegador</span>
+    </footer>
+  </main>
+
+  <div id="toast" class="toast"></div>
+
+  <div id="hieModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle" hidden>
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="modalTitle">Confirmar ação</h3>
+        <button type="button" class="modal-close" onclick="HIE.closeModal()" aria-label="Fechar">✕</button>
+      </div>
+      <div id="modalBody" class="modal-body"></div>
+      <div id="modalFoot" class="modal-foot"></div>
+    </div>
+  </div>
+
+  <div id="hieHelpDrawer" class="help-backdrop" role="dialog" aria-modal="true" aria-labelledby="helpDrawerTitle" hidden>
+    <aside class="help-drawer">
+      <div class="help-drawer-head">
+        <div>
+          <div class="help-eyebrow">ASSISTENTE INTELIGENTE • TECLA F1</div>
+          <h3 id="helpDrawerTitle">Central de Ajuda &amp; IA do HIE</h3>
+        </div>
+        <button type="button" class="modal-close" onclick="HIEHelp.close()" aria-label="Fechar ajuda">✕</button>
+      </div>
+
+      <div id="helpContextBanner" class="help-context-banner"></div>
+
+      <div class="help-tabs" role="tablist">
+        <button type="button" class="help-tab-btn active" data-helptab="ai" onclick="HIEHelp.setTab('ai')">✦ Assistente IA</button>
+        <button type="button" class="help-tab-btn" data-helptab="guide" onclick="HIEHelp.setTab('guide')">Guia de Uso</button>
+        <button type="button" class="help-tab-btn" data-helptab="shortcuts" onclick="HIEHelp.setTab('shortcuts')">Atalhos &amp; SEE-MG</button>
+      </div>
+
+      <div id="helpPane_ai" class="help-pane active">
+        <div class="help-quick-chips">
+          <button type="button" onclick="HIEHelp.runSmartDiagnosis()">✦ Analisar minha escola</button>
+          <button type="button" onclick="HIEHelp.ask('Como configurar Tempo Integral SEE-MG?')">Tempo Integral SEE-MG</button>
+          <button type="button" onclick="HIEHelp.ask('Quais são as regras da SEE-MG?')">Regras SEE-MG</button>
+          <button type="button" onclick="HIEHelp.ask('Como mover e travar aulas?')">Mover/Travar aulas</button>
+          <button type="button" onclick="HIEHelp.ask('Como funciona a carga PEB?')">Carga PEB (16/32h)</button>
+        </div>
+
+        <div id="helpChatMessages" class="help-chat-messages"></div>
+
+        <form class="help-ask-form" onsubmit="HIEHelp.submitAsk(event)">
+          <input id="helpAskInput" type="text" placeholder="Pergunte sobre o HIE, conflitos ou regras SEE-MG..." autocomplete="off">
+          <button type="submit" class="btn primary small-btn">Enviar</button>
+        </form>
+
+        <details class="help-gemini-box">
+          <summary>
+            <span>Configurar IA Generativa (Gemini API — opcional)</span>
+            <span id="helpGeminiStatus" class="help-gemini-status">Motor IA Local ativo (100% offline)</span>
+          </summary>
+          <div class="help-gemini-inner">
+            <small>O HIE já funciona 100% offline com Motor IA Local + Diagnóstico ao Vivo. Opcionalmente, cole uma chave da <b>Gemini API</b> (salva apenas neste navegador) para respostas generativas avançadas.</small>
+            <div class="help-gemini-row">
+              <input id="helpGeminiKey" type="password" placeholder="Cole sua GEMINI_API_KEY (opcional)">
+              <button type="button" class="btn light small-btn" onclick="HIEHelp.saveGeminiKey()">Salvar chave</button>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <div id="helpPane_guide" class="help-pane">
+        <div class="help-guide-list">
+          <details open>
+            <summary>1. Primeiros passos e Configurações SEE-MG</summary>
+            <p>Acesse <b>Configurações</b> para definir o nome da escola e escolher um perfil oficial SEE-MG em 1 clique (Regular 6h/5h, Noturno 4h/5h ou Tempo Integral EMTI/EFTI 9h/7h). A conformidade SEE-MG garante módulos de 50 min, 5 dias letivos e pausas regulamentares.</p>
+          </details>
+          <details>
+            <summary>2. Ementas dos Cursos (BNCC, Técnico e Integral)</summary>
+            <p>Na aba <b>Ementas</b>, clique em <em>Modelo EMTI Integral 45h</em>, <em>Modelo EFTI 45h</em> ou <em>Modelo Técnico 30h</em>, ou cole a matriz curricular da escola. Depois selecione uma turma e clique em <b>Aplicar à turma</b> para criar disciplinas e cargas automaticamente.</p>
+          </details>
+          <details>
+            <summary>3. Turmas, Disciplinas e Salas</summary>
+            <p>Cadastre turmas escolhendo etapa e turno. Em <b>Disciplinas</b>, classifique entre BNCC, Técnico SEE-MG, Atividades Integradoras ou Itinerário. Em <b>Salas</b>, cadastre laboratórios e quadras para evitar choques de uso. Todos os registros podem ser editados clicando em <b>Editar</b>.</p>
+          </details>
+          <details>
+            <summary>4. Professores, Carga PEB e Disponibilidade</summary>
+            <p>Informe o limite semanal de regência (padrão PEB SEE-MG: <b>16 aulas</b> para 1 cargo, <b>24</b> com extensão ou <b>32</b> para 2 cargos). Na <b>Disponibilidade semanal</b>, bloqueie dias inteiros ou clique em <b>Por aula</b> para bloquear horários específicos (1ª a 9ª aula).</p>
+          </details>
+          <details>
+            <summary>5. Cargas Horárias e Excel (.xlsx)</summary>
+            <p>Vincule cada disciplina da turma a um professor e sala. Use o filtro <b>Sem professor</b> para localizar pendências. Você também pode baixar o <b>Modelo Excel</b> no topo, preencher no computador e usar <b>Importar Excel</b>.</p>
+          </details>
+          <details>
+            <summary>6. Grade Interativa (Arrastar, Trocar, Travar e Imprimir)</summary>
+            <p>Após clicar em <b>✦ Gerar horários</b>, você pode arrastar aulas (ou clicar na origem e no destino) para trocá-las com validação instantânea de conflitos. Clique no cadeado <b>🔓/🔒</b> para fixar aulas antes de gerar novamente. Marque <b>1 pág./grade</b> para imprimir folhas individuais por turma ou professor.</p>
+          </details>
+          <details>
+            <summary>7. Backup JSON e Modo Escuro</summary>
+            <p>No modo navegador, todos os dados ficam salvos automaticamente no seu dispositivo. Em <b>Configurações</b>, use <b>Exportar backup (.json)</b> para salvar cópias de segurança. Use o botão <b>☾ / ☀</b> no topo para alternar o tema.</p>
+          </details>
+        </div>
+      </div>
+
+      <div id="helpPane_shortcuts" class="help-pane">
+        <div class="help-section-title">Atalhos de teclado e interações</div>
+        <table class="help-ref-table">
+          <tbody>
+            <tr><td><kbd>F1</kbd></td><td>Abrir ou fechar o Assistente de Ajuda &amp; IA</td></tr>
+            <tr><td><kbd>Esc</kbd></td><td>Fechar janelas/modais ou cancelar seleção de aula</td></tr>
+            <tr><td><b>Arrastar / Clicar</b></td><td>Mover ou trocar aulas na grade (*Por Turma*)</td></tr>
+            <tr><td><b>🔒 / 🔓</b></td><td>Travar aula fixa para preservar ao gerar novamente</td></tr>
+          </tbody>
+        </table>
+
+        <div class="help-section-title">Tabela rápida — Regras Oficiais SEE-MG</div>
+        <table class="help-ref-table">
+          <thead>
+            <tr><th>Modalidade / Turno</th><th>Padrão SEE-MG</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><b>EF Regular (Manhã/Tarde)</b></td><td>5 aulas/dia · 25 aulas/sem · 50 min</td></tr>
+            <tr><td><b>EM Diurno (Manhã/Tarde)</b></td><td>6 aulas/dia · 30 aulas/sem · 50 min</td></tr>
+            <tr><td><b>EM Noturno (Noite)</b></td><td>4 ou 5 aulas/dia · 20–25/sem · 50 ou 45 min</td></tr>
+            <tr><td><b>EMTI / EFTI Integral</b></td><td>9 aulas/dia (45h) ou 7 aulas/dia (35h) · 50 min</td></tr>
+            <tr><td><b>Almoço Pedagógico</b></td><td>60 a 80 min (obrigatório no Integral)</td></tr>
+            <tr><td><b>Intervalos</b></td><td>Regular/Integral: 15–20 min · Noturno: 10–15 min</td></tr>
+            <tr><td><b>Docente PEB (Lei 20.592)</b></td><td>16 aulas (1 cargo) · 24 (ext.) · 32 (2 cargos)</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </aside>
+  </div>
+
+  <button type="button" class="help-fab" onclick="HIEHelp.toggle()" title="Ajuda e Assistente IA (F1)" aria-label="Abrir ajuda">
+    <span>?</span>
+    <small>F1</small>
+  </button>
+
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="./static/engine.js"></script>
+  <script src="./static/storage.js"></script>
+  <script src="./static/excel.js"></script>
+  <script src="./static/app.js"></script>
+  <script src="./static/help.js"></script>
+</body>
+</html>
