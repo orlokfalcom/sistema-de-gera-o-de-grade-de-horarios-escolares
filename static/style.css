@@ -2966,3 +2966,151 @@ html.dark .ldb-table th {
     grid-template-columns: 1fr;
   }
 }
+
+
+/* ==========================================================================
+   Cenários / Versões, Clonar Turmas e Quadro Mural Geral
+   ========================================================================== */
+
+.scenarios-bar {
+  display: none;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  border-radius: 13px;
+  background: #f5f9ff;
+  border: 1px solid #dbe7fb;
+}
+
+.scenarios-label {
+  font: 700 11.5px Manrope, sans-serif;
+  color: var(--blue);
+}
+
+.scenarios-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.scenario-chip {
+  display: inline-flex;
+  align-items: center;
+  background: #fff;
+  border: 1px solid #cdddf7;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.scenario-restore {
+  border: 0;
+  background: none;
+  padding: 5px 10px;
+  font: 600 11.5px 'DM Sans', sans-serif;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.scenario-restore:hover {
+  background: #edf3ff;
+}
+
+.scenario-restore small {
+  color: var(--muted);
+  font-weight: 500;
+  margin-left: 4px;
+}
+
+.scenario-del {
+  border: 0;
+  border-left: 1px solid #e2eaf6;
+  background: none;
+  padding: 5px 8px;
+  font-size: 11px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.scenario-del:hover {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.clone-label {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+
+.clone-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  max-height: 200px;
+  overflow: auto;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #f8fafd;
+}
+
+.clone-check {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.clone-check input {
+  width: auto !important;
+  margin: 0;
+}
+
+.mural-table th {
+  min-width: 135px;
+}
+
+.mural-shift {
+  display: block;
+  font-size: 10px;
+  font-weight: 500;
+  opacity: 0.78;
+  margin-top: 2px;
+}
+
+.mural-off {
+  color: var(--muted);
+  opacity: 0.4;
+}
+
+html.dark .scenarios-bar {
+  background: #13213d;
+  border-color: #253b66;
+}
+
+html.dark .scenario-chip {
+  background: #0f172a;
+  border-color: #293e66;
+}
+
+html.dark .scenario-restore:hover {
+  background: #1c2c4f;
+}
+
+html.dark .clone-grid {
+  background: #0f172a;
+  border-color: var(--line);
+}
+
+@media print {
+  .scenarios-bar {
+    display: none !important;
+  }
+}

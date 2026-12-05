@@ -327,6 +327,7 @@
       syllabi: [],
       availability: {}, // key: `${teacherId}_${day}_${period}` -> 0 (indisponível) ou 1 (disponível)
       timetable: [],
+      scenarios: [],
       lastMetrics: null
     };
   }
@@ -365,6 +366,7 @@
           bell_schedule: normalizeBellSchedule(parsed.settings?.bell_schedule)
         },
         syllabi: Array.isArray(parsed.syllabi) ? parsed.syllabi : [],
+        scenarios: Array.isArray(parsed.scenarios) ? parsed.scenarios : [],
         availability: parsed.availability || {}
       };
     } catch {
@@ -428,6 +430,7 @@
       requirements,
       availability: { ...state.availability },
       timetable,
+      scenarios: Array.isArray(state.scenarios) ? state.scenarios : [],
       lastMetrics: state.lastMetrics || null
     };
   }
@@ -848,11 +851,14 @@
       state.timetable = res.schedule;
       state.lastMetrics = res.metrics;
       saveLocal(state);
+      const refinedNote = res.metrics.refinedSwaps
+        ? ` · ${res.metrics.refinedSwaps} otimizações extras`
+        : '';
       return {
         ok: true,
         count: res.schedule.length,
         metrics: res.metrics,
-        message: `Horários gerados sem conflitos obrigatórios (${res.schedule.length} aulas em ${res.metrics.durationMs} ms).`
+        message: `Horários gerados sem conflitos (${res.schedule.length} aulas em ${res.metrics.durationMs} ms${refinedNote}).`
       };
     },
 
@@ -1041,8 +1047,129 @@
       if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.classes)) {
         throw new Error('Arquivo JSON inválido para o H.E.I.');
       }
-      saveLocal({ ...createEmptyState(), ...parsed });
+      const merged = { ...createEmptyState(), ...parsed };
+      let maxId = Number(merged.nextId) || 1;
+      for (const key of ['classes', 'subjects', 'teachers', 'rooms', 'requirements', 'syllabi']) {
+        if (Array.isArray(merged[key])) {
+          for (const item of merged[key]) {
+            if (item && Number(item.id) >= maxId) maxId = Number(item.id) + 1;
+          }
+        }
+      }
+      merged.nextId = maxId;
+      saveLocal(merged);
       return { ok: true, message: 'Backup JSON restaurado com sucesso.' };
+    },
+
+    async cloneClassRequirements(sourceClassId, targetClassIds, keepTeachers = true) {
+      const srcId = Number(sourceClassId);
+      const targets = (targetClassIds || []).map(Number).filter((id) => id && id !== srcId);
+      if (!srcId || !targets.length) {
+        throw new Error('Selecione uma turma de origem e ao menos uma turma de destino.');
+      }
+      if (this.mode === 'server') {
+        const data = await this.getData();
+        const srcReqs = data.requirements.filter((r) => Number(r.class_id) === srcId);
+        if (!srcReqs.length) throw new Error('A turma de origem não possui cargas cadastradas.');
+        let created = 0;
+        for (const tid of targets) {
+          for (const r of srcReqs) {
+            const exists = data.requirements.find(
+              (x) => Number(x.class_id) === tid && Number(x.subject_id) === Number(r.subject_id)
+            );
+            const payload = {
+              class_id: tid,
+              subject_id: r.subject_id,
+              teacher_id: keepTeachers ? r.teacher_id || null : null,
+              lessons_per_week: r.lessons_per_week,
+              room_id: r.room_id || null
+            };
+            if (exists) {
+              await this.updateItem('requirements', exists.id, payload);
+            } else {
+              await this.createItem('requirements', payload);
+            }
+            created++;
+          }
+        }
+        return { ok: true, message: `${created} carga(s) clonada(s) para ${targets.length} turma(s).` };
+      }
+
+      const state = loadLocal();
+      const srcReqs = state.requirements.filter((r) => Number(r.class_id) === srcId);
+      if (!srcReqs.length) throw new Error('A turma de origem não possui cargas cadastradas.');
+
+      let count = 0;
+      for (const tid of targets) {
+        for (const r of srcReqs) {
+          const existing = state.requirements.find(
+            (x) => Number(x.class_id) === tid && Number(x.subject_id) === Number(r.subject_id)
+          );
+          if (existing) {
+            existing.lessons_per_week = r.lessons_per_week;
+            existing.room_id = r.room_id || null;
+            if (keepTeachers) existing.teacher_id = r.teacher_id || null;
+          } else {
+            state.requirements.push({
+              id: state.nextId++,
+              class_id: tid,
+              subject_id: r.subject_id,
+              teacher_id: keepTeachers ? r.teacher_id || null : null,
+              lessons_per_week: r.lessons_per_week,
+              room_id: r.room_id || null
+            });
+          }
+          count++;
+        }
+      }
+      saveLocal(state);
+      return { ok: true, message: `${count} carga(s) clonada(s) para ${targets.length} turma(s).` };
+    },
+
+    async replaceTimetableSnapshot(snapshot) {
+      if (this.mode === 'server') {
+        throw new Error('Desfazer/Refazer e Cenários estão disponíveis no modo Navegador.');
+      }
+      const state = loadLocal();
+      state.timetable = Array.isArray(snapshot) ? snapshot.map((x) => ({ ...x })) : [];
+      saveLocal(state);
+      return { ok: true };
+    },
+
+    async saveScenario(name, summaryMetrics) {
+      const state = loadLocal();
+      if (!state.timetable || !state.timetable.length) {
+        throw new Error('Gere uma grade antes de salvar um cenário.');
+      }
+      if (!Array.isArray(state.scenarios)) state.scenarios = [];
+      const id = Date.now();
+      const label = String(name || '').trim() || `Cenário ${state.scenarios.length + 1}`;
+      state.scenarios.unshift({
+        id,
+        name: label,
+        createdAt: new Date().toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }),
+        metrics: summaryMetrics || {},
+        timetable: state.timetable.map((x) => ({ ...x }))
+      });
+      if (state.scenarios.length > 8) state.scenarios = state.scenarios.slice(0, 8);
+      saveLocal(state);
+      return { ok: true, id, message: `Cenário "${label}" salvo para comparação.` };
+    },
+
+    async restoreScenario(scenarioId) {
+      const state = loadLocal();
+      const sc = (state.scenarios || []).find((x) => Number(x.id) === Number(scenarioId));
+      if (!sc) throw new Error('Cenário não encontrado.');
+      state.timetable = sc.timetable.map((x) => ({ ...x }));
+      saveLocal(state);
+      return { ok: true, message: `Cenário "${sc.name}" restaurado na grade.` };
+    },
+
+    async deleteScenario(scenarioId) {
+      const state = loadLocal();
+      state.scenarios = (state.scenarios || []).filter((x) => Number(x.id) !== Number(scenarioId));
+      saveLocal(state);
+      return { ok: true };
     },
 
     loadDemoData() {

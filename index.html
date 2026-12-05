@@ -6,6 +6,8 @@
   <meta name="description" content="H.E.I — Horário Escolar Inteligente: planejamento pedagógico nacional (LDB, BNCC, Lei 14.945/2024, SEE-MG), substituto rápido, WhatsApp, calendário .ics e exportação Excel.">
   <meta name="hie-mode" content="browser">
   <title>H.E.I | Horário Escolar Inteligente</title>
+  <meta name="theme-color" content="#2457d6">
+  <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/svg+xml" href="./static/logo.svg">
   <link rel="stylesheet" href="./static/style.css">
 </head>
@@ -317,6 +319,9 @@
           <h2>Cargas horárias</h2>
           <p>Associe turma, disciplina, professor e quantidade semanal. Cargas importadas de ementas permitem vincular o professor diretamente na lista abaixo.</p>
         </div>
+        <div class="actions">
+          <button class="btn light" type="button" onclick="HIE.openCloneModal()" title="Copiar todas as cargas de uma turma para outras turmas em 1 clique">⧉ Clonar cargas entre turmas</button>
+        </div>
       </div>
       <div class="pedagogy-tip">
         <span class="tip-badge">Equilíbrio da matriz</span>
@@ -354,10 +359,14 @@
             <button type="button" class="view-btn active" data-view="class" onclick="HIE.setScheduleView('class')">Por Turma</button>
             <button type="button" class="view-btn" data-view="teacher" onclick="HIE.setScheduleView('teacher')">Por Professor</button>
             <button type="button" class="view-btn" data-view="room" onclick="HIE.setScheduleView('room')">Por Sala</button>
+            <button type="button" class="view-btn" data-view="mural" onclick="HIE.setScheduleView('mural')">Quadro Mural</button>
           </div>
           <select id="scheduleFilter" onchange="HIE.renderSchedule()">
             <option value="">Todas as turmas</option>
           </select>
+          <button class="btn light small-btn" type="button" id="undoBtn" style="display:none" onclick="HIE.undoTimetable()" title="Desfazer última alteração (Ctrl+Z)">↶ Desfazer</button>
+          <button class="btn light small-btn" type="button" id="redoBtn" style="display:none" onclick="HIE.redoTimetable()" title="Refazer alteração (Ctrl+Y)">↷ Refazer</button>
+          <button class="btn light small-btn" type="button" id="saveScenarioBtn" style="display:none" onclick="HIE.saveCurrentScenario()" title="Salvar esta grade como cenário para comparar versões">★ Salvar versão</button>
           <button class="btn light" type="button" id="unlockAllBtn" style="display:none" onclick="HIE.unlockAllLessons()">🔓 Destravar todas</button>
           <label class="print-opt" title="Imprime cada turma ou professor em uma folha separada">
             <input type="checkbox" id="printOnePerPage" checked onchange="HIE.togglePrintPageBreak()">
@@ -371,6 +380,7 @@
         </div>
       </div>
       <div id="scheduleSummary"></div>
+      <div id="scenariosBar" class="scenarios-bar"></div>
       <div id="scheduleInteractiveHint" class="interactive-hint" style="display:none">
         <span><b>Edição interativa:</b> arraste uma aula (ou clique nela e depois no destino) para mover/trocar com validação de conflitos em tempo real. Clique no cadeado <b>🔓/🔒</b> para fixar aulas antes de gerar novamente.</span>
         <button type="button" class="text-btn" id="cancelMoveBtn" style="display:none" onclick="HIE.cancelSelection()">Cancelar seleção</button>
@@ -820,7 +830,7 @@
           <tbody>
             <tr><td><kbd>F1</kbd></td><td>Abrir ou fechar o Assistente de Ajuda &amp; IA</td></tr>
             <tr><td><kbd>Esc</kbd></td><td>Fechar janelas/modais ou cancelar seleção de aula</td></tr>
-            <tr><td><b>Arrastar / Clicar</b></td><td>Mover ou trocar aulas na grade (*Por Turma*)</td></tr>
+            <tr><td><b>Arrastar / Clicar</b></td><td>Mover ou trocar aulas na grade (<em>Por Turma</em>)</td></tr>
             <tr><td><b>🔒 / 🔓</b></td><td>Travar aula fixa para preservar ao gerar novamente</td></tr>
           </tbody>
         </table>
@@ -856,5 +866,12 @@
   <script src="./static/tools.js"></script>
   <script src="./static/app.js"></script>
   <script src="./static/help.js"></script>
+  <script>
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+  </script>
 </body>
 </html>

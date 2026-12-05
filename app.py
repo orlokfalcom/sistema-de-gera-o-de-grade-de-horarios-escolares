@@ -229,7 +229,7 @@ def parse_syllabus_text(raw_text):
                 weekly_lessons = max(1, min(20, round(annual_hours / 40)))
             elif lm:
                 weekly_lessons = max(1, min(20, int(lm.group(1))))
-            elif re.search(r"bncc|fgb|t[eé]cnic|see-?mg|itiner|eletiv|forma[cç][aã]o", token, re.I):
+            elif re.search(r"bncc|fgb|t[eé]cnic|see-?mg|integrad|itiner|eletiv|forma[cç][aã]o|projeto de vida", token, re.I):
                 category = normalize_category(token)
             elif re.search(r"lab|quadra|oficina|sala|audit", token, re.I):
                 room_type = token
@@ -345,8 +345,9 @@ CREATE TABLE IF NOT EXISTS requirements (
 );
 CREATE TABLE IF NOT EXISTS timetable (
  id INTEGER PRIMARY KEY AUTOINCREMENT, class_id INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
- subject_id INTEGER NOT NULL REFERENCES subjects(id), teacher_id INTEGER REFERENCES teachers(id),
- room_id INTEGER REFERENCES rooms(id), day INTEGER NOT NULL, period INTEGER NOT NULL,
+ subject_id INTEGER NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
+ teacher_id INTEGER REFERENCES teachers(id) ON DELETE SET NULL,
+ room_id INTEGER REFERENCES rooms(id) ON DELETE SET NULL, day INTEGER NOT NULL, period INTEGER NOT NULL,
  locked INTEGER NOT NULL DEFAULT 0,
  UNIQUE(class_id, day, period)
 );
@@ -403,18 +404,21 @@ def init_db():
 
 def rows(sql, args=()):
     c = db()
-    r = c.execute(sql, args).fetchall()
-    c.close()
-    return [dict(x) for x in r]
+    try:
+        r = c.execute(sql, args).fetchall()
+        return [dict(x) for x in r]
+    finally:
+        c.close()
 
 
 def execute(sql, args=()):
     c = db()
-    cur = c.execute(sql, args)
-    c.commit()
-    last = cur.lastrowid
-    c.close()
-    return last
+    try:
+        cur = c.execute(sql, args)
+        c.commit()
+        return cur.lastrowid
+    finally:
+        c.close()
 
 
 @app.route("/")
@@ -516,6 +520,9 @@ def create_item(kind):
     d = request.json or {}
     try:
         if kind == "classes":
+            name = str(d.get("name") or "").strip()
+            if not name:
+                return jsonify(error="Informe o nome da turma."), 400
             level = d.get("level", "Ensino Médio")
             shift = d.get("shift", "Manhã")
             s = rows("SELECT shift_rules FROM settings WHERE id=1")[0]
@@ -524,22 +531,31 @@ def create_item(kind):
                 return jsonify(error=err), 400
             execute(
                 "INSERT INTO classes(name,level,year,shift) VALUES(?,?,?,?)",
-                (d["name"].strip(), level, d.get("year", ""), shift),
+                (name, level, d.get("year", ""), shift),
             )
         elif kind == "subjects":
+            name = str(d.get("name") or "").strip()
+            if not name:
+                return jsonify(error="Informe o nome da disciplina."), 400
             execute(
                 "INSERT INTO subjects(name,area,category,room_type) VALUES(?,?,?,?)",
-                (d["name"].strip(), d.get("area", ""), d.get("category", "BNCC"), d.get("room_type", "")),
+                (name, d.get("area", ""), d.get("category", "BNCC"), d.get("room_type", "")),
             )
         elif kind == "teachers":
+            name = str(d.get("name") or "").strip()
+            if not name:
+                return jsonify(error="Informe o nome do professor."), 400
             execute(
                 "INSERT INTO teachers(name,email,max_weekly) VALUES(?,?,?)",
-                (d["name"].strip(), d.get("email", ""), int(d.get("max_weekly", 30))),
+                (name, d.get("email", ""), max(1, int(d.get("max_weekly", 30) or 30))),
             )
         elif kind == "rooms":
+            name = str(d.get("name") or "").strip()
+            if not name:
+                return jsonify(error="Informe o nome da sala."), 400
             execute(
                 "INSERT INTO rooms(name,room_type,capacity) VALUES(?,?,?)",
-                (d["name"].strip(), d.get("room_type", "Sala comum"), int(d.get("capacity", 40))),
+                (name, d.get("room_type", "Sala comum"), max(1, int(d.get("capacity", 40) or 40))),
             )
         elif kind == "requirements":
             execute(
@@ -549,7 +565,7 @@ def create_item(kind):
                     int(d["class_id"]),
                     int(d["subject_id"]),
                     int(d["teacher_id"]) if d.get("teacher_id") else None,
-                    int(d["lessons_per_week"]),
+                    max(1, int(d["lessons_per_week"])),
                     int(d["room_id"]) if d.get("room_id") else None,
                 ),
             )
@@ -675,7 +691,13 @@ def move_or_swap_timetable():
         return jsonify(error="A aula do horário de destino está travada."), 400
 
     settings_row = dict(c.execute("SELECT * FROM settings WHERE id=1").fetchone())
-    shift = src["class_shift"] or "Manhã"
+    nd = max(1, min(6, int(settings_row.get("days_per_week", 5))))
+    cls_info = c.execute("SELECT shift, level FROM classes WHERE id=?", (cid,)).fetchone()
+    shift = (cls_info["shift"] if cls_info else src["class_shift"]) or "Manhã"
+    class_np = get_shift_periods(settings_row, shift, cls_info["level"] if cls_info else None)
+    if td < 0 or td >= nd or tp < 0 or tp >= class_np:
+        c.close()
+        return jsonify(error="Horário de destino fora da grade configurada para este turno."), 400
 
     def check(lesson, day, period, ignore):
         if not lesson:
@@ -800,8 +822,22 @@ def delete_item(kind, item_id):
     }
     if kind not in tables:
         return jsonify(error="Tipo inválido"), 400
-    execute(f"DELETE FROM {tables[kind]} WHERE id=?", (item_id,))
-    return jsonify(ok=True)
+    c = db()
+    try:
+        # Limpa referências na grade (compatível com bancos já existentes sem ON DELETE CASCADE/SET NULL)
+        if kind == "subjects":
+            c.execute("DELETE FROM timetable WHERE subject_id=?", (item_id,))
+        elif kind == "teachers":
+            c.execute("UPDATE timetable SET teacher_id=NULL WHERE teacher_id=?", (item_id,))
+        elif kind == "rooms":
+            c.execute("UPDATE timetable SET room_id=NULL WHERE room_id=?", (item_id,))
+        c.execute(f"DELETE FROM {tables[kind]} WHERE id=?", (item_id,))
+        c.commit()
+        return jsonify(ok=True)
+    except Exception as e:
+        return jsonify(error="Erro ao excluir registro: " + str(e)), 400
+    finally:
+        c.close()
 
 
 @app.post("/api/availability")
@@ -1246,6 +1282,7 @@ def template_excel():
 def import_excel():
     if "file" not in request.files:
         return jsonify(error="Selecione um arquivo .xlsx"), 400
+    c = None
     try:
         wb = load_workbook(request.files["file"], data_only=True)
         c = db()
@@ -1340,16 +1377,19 @@ def import_excel():
                   teacher_id=excluded.teacher_id,
                   lessons_per_week=excluded.lessons_per_week,
                   room_id=excluded.room_id""",
-                (ci, si, tr[0] if tr else None, int(x.get("lessons_per_week") or 1), rm[0] if rm else None),
+                (ci, si, tr[0] if tr else None, max(1, int(x.get("lessons_per_week") or 1)), rm[0] if rm else None),
             )
         c.commit()
-        c.close()
         return jsonify(ok=True, message="Planilha importada. Confira os cadastros antes de gerar.")
     except Exception as e:
         return jsonify(error="Falha na importação: " + str(e)), 400
+    finally:
+        if c:
+            c.close()
 
+
+init_db()
 
 if __name__ == "__main__":
-    init_db()
     debug_mode = os.environ.get("FLASK_DEBUG") == "1"
     app.run(host="127.0.0.1", port=5000, debug=debug_mode)

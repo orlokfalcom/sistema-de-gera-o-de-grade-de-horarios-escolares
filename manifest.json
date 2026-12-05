@@ -1,0 +1,19 @@
+{
+  "name": "H.E.I — Horário Escolar Inteligente",
+  "short_name": "H.E.I",
+  "description": "Sistema inteligente de geração de grade de horários escolares para escolas de todo o Brasil (LDB, BNCC, Lei 14.945/2024 e SEE-MG).",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f5f7fb",
+  "theme_color": "#2457d6",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "./static/logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

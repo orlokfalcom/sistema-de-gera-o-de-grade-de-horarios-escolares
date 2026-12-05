@@ -679,6 +679,7 @@
           bnccPrimePct: result.bnccPrimePct,
           techDoubleBlocks: result.techDoubleBlocks,
           teacherGaps: result.teacherGaps,
+          refinedSwaps: result.refinedSwaps || 0,
           lockedCount: lockedLessons.length,
           score: result.score
         };
@@ -933,6 +934,159 @@
 
     if (!dfs(0)) return null;
 
+    // ===== Fase 2: Refinamento Turbo (Busca Local + Simulated Annealing leve) =====
+    let refinedSwaps = 0;
+    if (n >= 2) {
+      const slotOwner = new Int32Array(numClasses * maxSlots).fill(-1);
+      for (const L of lockedLessons) {
+        slotOwner[L.cIdx * maxSlots + L.fixedSlot] = -2; // travada
+      }
+      for (let i = 0; i < n; i++) {
+        slotOwner[lessons[i].cIdx * maxSlots + assignedSlot[i]] = i;
+      }
+
+      const evalFastScore = () => {
+        let sc = 0;
+        for (let i = 0; i < n; i++) {
+          const L = lessons[i];
+          const slot = assignedSlot[i];
+          const p = slot % maxNp;
+          if (L.isBncc && priorityRules.bncc_first_periods && p >= L.primeCutoff) {
+            sc += (p - L.primeCutoff + 1) * 14;
+          }
+          if (L.shift === 'Integral' && !L.isBncc && !L.isTech && L.lunchAfter > 0 && p < L.lunchAfter) {
+            sc += 12;
+          }
+          if (p + 1 < L.classNp && p + 1 !== L.lunchAfter) {
+            const csSlotBase = (L.cIdx * numSubjects + L.sIdx) * maxSlots;
+            if (classSubjSlot[csSlotBase + slot + 1]) {
+              if (L.isTech && L.allowDouble && priorityRules.tech_double_blocks) {
+                sc -= 32;
+                if (p + 2 < L.classNp && p + 2 !== L.lunchAfter && classSubjSlot[csSlotBase + slot + 2]) {
+                  sc += 180;
+                }
+              } else if (!L.isBncc || priorityRules.avoid_bncc_consecutive) {
+                sc += L.isBncc ? 140 : 100;
+              }
+            }
+          }
+        }
+        if (priorityRules.minimize_teacher_gaps) {
+          for (let ti = 0; ti < numTeachers; ti++) {
+            for (let b = 0; b < NUM_BANDS; b++) {
+              for (let d = 0; d < nd; d++) {
+                const base = ti * bandStride + b * maxSlots + d * maxNp;
+                let minP = maxNp;
+                let maxP = -1;
+                let count = 0;
+                for (let p = 0; p < maxNp; p++) {
+                  if (usedTeacherBand[base + p]) {
+                    if (p < minP) minP = p;
+                    if (p > maxP) maxP = p;
+                    count++;
+                  }
+                }
+                if (count >= 2) sc += (maxP - minP + 1 - count) * 28;
+              }
+            }
+          }
+        }
+        return sc;
+      };
+
+      const toggleLessonState = (idx, slot, add) => {
+        const L = lessons[idx];
+        const d = Math.floor(slot / maxNp);
+        const p = slot % maxNp;
+        const pIdx = physIndex(L.shift, d, p);
+        const val = add ? 1 : 0;
+        usedClass[L.cIdx * maxSlots + slot] = val;
+        usedTeacherBand[L.tIdx * bandStride + pIdx] = val;
+        if (L.rIdx >= 0) usedRoomBand[L.rIdx * bandStride + pIdx] = val;
+        classSubjSlot[(L.cIdx * numSubjects + L.sIdx) * maxSlots + slot] = val;
+        slotOwner[L.cIdx * maxSlots + slot] = add ? idx : -1;
+      };
+
+      const canPlaceAt = (idx, slot) => {
+        const L = lessons[idx];
+        const d = Math.floor(slot / maxNp);
+        const p = slot % maxNp;
+        if (!teacherAvail[L.tIdx * maxSlots + slot]) return false;
+        const pIdx = physIndex(L.shift, d, p);
+        if (usedTeacherBand[L.tIdx * bandStride + pIdx]) return false;
+        if (L.rIdx >= 0 && usedRoomBand[L.rIdx * bandStride + pIdx]) return false;
+        return true;
+      };
+
+      let curScore = evalFastScore();
+      const ITERATIONS = Math.min(1800, Math.max(400, n * 14));
+
+      for (let it = 0; it < ITERATIONS; it++) {
+        const idxA = Math.floor(rng() * n);
+        const LA = lessons[idxA];
+        const slotA = assignedSlot[idxA];
+        const dB = Math.floor(rng() * nd);
+        const pB = Math.floor(rng() * LA.classNp);
+        const slotB = dB * maxNp + pB;
+        if (slotA === slotB) continue;
+
+        const ownerB = slotOwner[LA.cIdx * maxSlots + slotB];
+        if (ownerB === -2) continue; // destino travado
+
+        if (ownerB === -1) {
+          // Movimento para célula vazia
+          toggleLessonState(idxA, slotA, false);
+          if (!canPlaceAt(idxA, slotB)) {
+            toggleLessonState(idxA, slotA, true);
+            continue;
+          }
+          toggleLessonState(idxA, slotB, true);
+          assignedSlot[idxA] = slotB;
+          const nextScore = evalFastScore();
+          if (nextScore < curScore) {
+            curScore = nextScore;
+            refinedSwaps++;
+          } else {
+            toggleLessonState(idxA, slotB, false);
+            toggleLessonState(idxA, slotA, true);
+            assignedSlot[idxA] = slotA;
+          }
+        } else {
+          // Troca entre duas aulas destravadas da mesma turma
+          const idxB = ownerB;
+          toggleLessonState(idxA, slotA, false);
+          toggleLessonState(idxB, slotB, false);
+          if (!canPlaceAt(idxA, slotB)) {
+            toggleLessonState(idxA, slotA, true);
+            toggleLessonState(idxB, slotB, true);
+            continue;
+          }
+          toggleLessonState(idxA, slotB, true);
+          if (!canPlaceAt(idxB, slotA)) {
+            toggleLessonState(idxA, slotB, false);
+            toggleLessonState(idxA, slotA, true);
+            toggleLessonState(idxB, slotB, true);
+            continue;
+          }
+          toggleLessonState(idxB, slotA, true);
+          assignedSlot[idxA] = slotB;
+          assignedSlot[idxB] = slotA;
+          const nextScore = evalFastScore();
+          if (nextScore < curScore) {
+            curScore = nextScore;
+            refinedSwaps++;
+          } else {
+            toggleLessonState(idxA, slotB, false);
+            toggleLessonState(idxB, slotA, false);
+            toggleLessonState(idxA, slotA, true);
+            toggleLessonState(idxB, slotB, true);
+            assignedSlot[idxA] = slotA;
+            assignedSlot[idxB] = slotB;
+          }
+        }
+      }
+    }
+
     let consecutivePairs = 0;
     let bnccTotal = 0;
     let bnccPrime = 0;
@@ -1022,7 +1176,8 @@
       consecutivePairs,
       bnccPrimePct,
       techDoubleBlocks,
-      teacherGaps
+      teacherGaps,
+      refinedSwaps
     };
   }
 

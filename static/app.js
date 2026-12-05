@@ -7,12 +7,32 @@
   const DAYNAMES = ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
   const THEME_KEY = 'hie_theme_mode';
   let DATA = null;
-  let scheduleView = 'class'; // 'class' | 'teacher' | 'room'
+  let scheduleView = 'class'; // 'class' | 'teacher' | 'room' | 'mural'
   let expandedTeachers = new Set();
   let selectedSlot = null; // { classId, day, period }
   let dragSource = null; // { classId, day, period }
+  let undoStack = [];
+  let redoStack = [];
   let toastTimer = null;
   let activeModalResolver = null;
+
+  function pushUndoSnapshot() {
+    if (!DATA || !DATA.timetable || window.HIEStore.mode === 'server') return;
+    undoStack.push(DATA.timetable.map((x) => ({ ...x })));
+    if (undoStack.length > 25) undoStack.shift();
+    redoStack = [];
+  }
+
+  function updateUndoRedoButtons() {
+    const uBtn = document.getElementById('undoBtn');
+    const rBtn = document.getElementById('redoBtn');
+    const sBtn = document.getElementById('saveScenarioBtn');
+    const isBrowser = window.HIEStore && window.HIEStore.mode !== 'server';
+    const hasTT = DATA && DATA.timetable && DATA.timetable.length > 0;
+    if (uBtn) uBtn.style.display = isBrowser && undoStack.length ? 'inline-flex' : 'none';
+    if (rBtn) rBtn.style.display = isBrowser && redoStack.length ? 'inline-flex' : 'none';
+    if (sBtn) sBtn.style.display = isBrowser && hasTT ? 'inline-flex' : 'none';
+  }
 
   function esc(s) {
     return String(s ?? '').replace(/[&<>"']/g, (c) => ({
@@ -583,6 +603,16 @@
     const f = document.getElementById('scheduleFilter');
     if (!f) return;
     const prev = f.value;
+    if (scheduleView === 'mural') {
+      const nd = Number(DATA.settings.days_per_week) || 5;
+      const dayOpts = DAYNAMES.slice(0, nd).map((d, idx) => ({ id: String(idx), name: d }));
+      f.innerHTML =
+        '<option value="">Todos os dias</option>' +
+        dayOpts.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('');
+      if (prev && dayOpts.some((x) => x.id === prev)) f.value = prev;
+      else f.value = '';
+      return;
+    }
     let list = DATA.classes;
     let allLabel = 'Todas as turmas';
     if (scheduleView === 'teacher') {
@@ -687,11 +717,15 @@
       if (analyticsEl) analyticsEl.innerHTML = '';
       if (hintEl) hintEl.style.display = 'none';
       if (unlockAllBtn) unlockAllBtn.style.display = 'none';
+      renderScenariosBar();
+      updateUndoRedoButtons();
       empty.style.display = 'block';
       return;
     }
 
     empty.style.display = 'none';
+    renderScenariosBar();
+    updateUndoRedoButtons();
     const nd = Number(DATA.settings.days_per_week) || 5;
     const maxNp = window.HIEEngine.getMaxPeriods(DATA.settings, DATA.classes);
     const days = DAYNAMES.slice(0, nd);
@@ -769,6 +803,48 @@
         </div>`;
     }
 
+    const schoolName = DATA.settings.school_name || 'Horário Escolar Inteligente';
+
+    if (scheduleView === 'mural') {
+      const targetDays = selected !== '' ? [Number(selected)] : Array.from({ length: nd }, (_, i) => i);
+      const muralClasses = DATA.classes;
+      el.innerHTML = targetDays
+        .map((d) => {
+          let html = `<div class="schedule-block mural-block">
+            <div class="print-school-header">${esc(schoolName)} · Quadro Mural Geral</div>
+            <div class="class-title">Quadro Mural — ${esc(days[d])} <small>${muralClasses.length} turma(s) lado a lado</small></div>
+            <div class="schedule-wrap">
+              <table class="schedule-table mural-table">
+                <thead>
+                  <tr>
+                    <th>Aula</th>
+                    ${muralClasses.map((c) => `<th>${esc(c.name)}<small class="mural-shift">${esc(c.shift)}</small></th>`).join('')}
+                  </tr>
+                </thead>
+                <tbody>`;
+          for (let p = 0; p < maxNp; p++) {
+            html += `<tr><td>${p + 1}ª</td>`;
+            for (const c of muralClasses) {
+              const x = DATA.timetable.find((a) => a.class_id === c.id && a.day === d && a.period === p);
+              if (x) {
+                const cat = x.subject_category || subjectCatMap.get(x.subject_id) || 'BNCC';
+                const catCls = isTechCat(cat) ? 'lesson-tech' : isBnccCat(cat) ? 'lesson-bncc' : 'lesson-itin';
+                html += `<td class="${catCls}"><div class="lesson"><span>${esc(x.subject_name)}</span><small>${esc(x.teacher_name || '')}${x.room_name ? ' · ' + esc(x.room_name) : ''}</small></div></td>`;
+              } else {
+                const cNp = window.HIEEngine.getShiftPeriods(DATA.settings, c.shift || 'Manhã', c.level);
+                html += `<td class="empty-slot">${p >= cNp ? '<small class="mural-off">—</small>' : ''}</td>`;
+              }
+            }
+            html += '</tr>';
+          }
+          html += '</tbody></table></div></div>';
+          return html;
+        })
+        .join('');
+      renderTeacherAnalytics(analytics);
+      return;
+    }
+
     let entities = [];
     if (scheduleView === 'class') {
       entities = DATA.classes.filter((c) => !selected || String(c.id) === selected);
@@ -782,8 +858,6 @@
       el.innerHTML = '<div class="empty">Nenhum item encontrado para esta visualização.</div>';
       return;
     }
-
-    const schoolName = DATA.settings.school_name || 'Horário Escolar Inteligente';
 
     el.innerHTML = entities
       .map((entity) => {
@@ -803,7 +877,7 @@
               <tbody>`;
 
         for (let p = 0; p < entityNp; p++) {
-          const brk = breaksList.find((b) => b.afterPeriod === p - 1);
+          const brk = scheduleView === 'class' ? breaksList.find((b) => b.afterPeriod === p - 1) : null;
           if (brk) {
             const rowCls = brk.type === 'lunch' ? 'break-row lunch-row' : 'break-row';
             const icon = brk.type === 'lunch' ? '🍽 ' : '☕ ';
@@ -907,6 +981,35 @@
       .join('');
 
     renderTeacherAnalytics(analytics);
+  }
+
+  function renderScenariosBar() {
+    const el = document.getElementById('scenariosBar');
+    if (!el || !DATA) return;
+    const list = DATA.scenarios || [];
+    if (!list.length || window.HIEStore.mode === 'server') {
+      el.innerHTML = '';
+      el.style.display = 'none';
+      return;
+    }
+    el.style.display = 'flex';
+    el.innerHTML = `
+      <span class="scenarios-label">Versões salvas:</span>
+      <div class="scenarios-list">
+        ${list
+          .map((sc) => {
+            const m = sc.metrics || {};
+            const info = `${m.gaps ?? '?'} jan. · ${m.bnccPct ?? '?'}% BNCC`;
+            return `
+              <div class="scenario-chip">
+                <button type="button" class="scenario-restore" onclick="HIE.restoreScenario(${sc.id})" title="Restaurar este cenário (salvo em ${esc(sc.createdAt)})">
+                  <b>${esc(sc.name)}</b> <small>${esc(info)}</small>
+                </button>
+                <button type="button" class="scenario-del" onclick="HIE.deleteScenario(${sc.id})" aria-label="Remover versão">✕</button>
+              </div>`;
+          })
+          .join('')}
+      </div>`;
   }
 
   function renderTeacherAnalytics(analytics) {
@@ -1096,8 +1199,8 @@
         </label>
         <label>Sala especial
           <select name="room_type">
-            ${['', 'Laboratório de Informática', 'Laboratório de Ciências', 'Quadra', 'Oficina Técnica']
-              .map((rt) => `<option value="${rt}" ${(item.room_type || '') === rt ? 'selected' : ''}>${rt || 'Sem sala especial'}</option>`)
+            ${[...new Set(['', 'Laboratório de Informática', 'Laboratório de Ciências', 'Quadra', 'Oficina Técnica', item.room_type || ''])]
+              .map((rt) => `<option value="${esc(rt)}" ${(item.room_type || '') === rt ? 'selected' : ''}>${esc(rt) || 'Sem sala especial'}</option>`)
               .join('')}
           </select>
         </label>`;
@@ -1113,8 +1216,8 @@
         <label>Nome<input name="name" value="${esc(item.name)}" required></label>
         <label>Tipo de ambiente
           <select name="room_type">
-            ${['Sala comum', 'Laboratório de Informática', 'Laboratório de Ciências', 'Quadra', 'Oficina Técnica']
-              .map((rt) => `<option value="${rt}" ${item.room_type === rt ? 'selected' : ''}>${rt}</option>`)
+            ${[...new Set(['Sala comum', 'Laboratório de Informática', 'Laboratório de Ciências', 'Quadra', 'Oficina Técnica', item.room_type || 'Sala comum'])]
+              .map((rt) => `<option value="${esc(rt)}" ${item.room_type === rt ? 'selected' : ''}>${esc(rt)}</option>`)
               .join('')}
           </select>
         </label>
@@ -1264,6 +1367,7 @@
       }
 
       try {
+        pushUndoSnapshot();
         const res = await window.HIEStore.moveOrSwapLesson(
           classId,
           selectedSlot.day,
@@ -1275,8 +1379,13 @@
         await refresh();
         if (!res.noop) {
           toast(res.isSwap ? 'Aulas trocadas com sucesso.' : 'Aula movida com sucesso.');
+        } else {
+          undoStack.pop();
+          updateUndoRedoButtons();
         }
       } catch (err) {
+        undoStack.pop();
+        updateUndoRedoButtons();
         toast(err.message, true);
       }
     },
@@ -1311,12 +1420,18 @@
         return;
       }
       try {
+        pushUndoSnapshot();
         const res = await window.HIEStore.moveOrSwapLesson(classId, src.day, src.period, day, period);
         await refresh();
         if (!res.noop) {
           toast(res.isSwap ? 'Aulas trocadas com sucesso.' : 'Aula movida com sucesso.');
+        } else {
+          undoStack.pop();
+          updateUndoRedoButtons();
         }
       } catch (err) {
+        undoStack.pop();
+        updateUndoRedoButtons();
         renderSchedule();
         toast(err.message, true);
       }
@@ -1324,12 +1439,155 @@
 
     async toggleLock(classId, day, period) {
       try {
+        pushUndoSnapshot();
         const res = await window.HIEStore.toggleLockLesson(classId, day, period);
         if (selectedSlot && selectedSlot.classId === classId && selectedSlot.day === day && selectedSlot.period === period) {
           selectedSlot = null;
         }
         await refresh();
         toast(res.locked ? 'Aula travada — será preservada ao gerar novamente.' : 'Aula destravada.');
+      } catch (err) {
+        undoStack.pop();
+        updateUndoRedoButtons();
+        toast(err.message, true);
+      }
+    },
+
+    async undoTimetable() {
+      if (!undoStack.length) return;
+      try {
+        const prev = undoStack.pop();
+        redoStack.push(DATA.timetable.map((x) => ({ ...x })));
+        selectedSlot = null;
+        await window.HIEStore.replaceTimetableSnapshot(prev);
+        await refresh();
+        toast('Alteração desfeita (Ctrl+Z).');
+      } catch (err) {
+        toast(err.message, true);
+      }
+    },
+
+    async redoTimetable() {
+      if (!redoStack.length) return;
+      try {
+        const next = redoStack.pop();
+        undoStack.push(DATA.timetable.map((x) => ({ ...x })));
+        selectedSlot = null;
+        await window.HIEStore.replaceTimetableSnapshot(next);
+        await refresh();
+        toast('Alteração refeita (Ctrl+Y).');
+      } catch (err) {
+        toast(err.message, true);
+      }
+    },
+
+    async saveCurrentScenario() {
+      if (!DATA || !DATA.timetable.length) {
+        toast('Gere a grade antes de salvar uma versão.', true);
+        return;
+      }
+      const analytics = window.HIEEngine.computeTeacherAnalytics(DATA);
+      const classById = new Map(DATA.classes.map((c) => [c.id, c]));
+      const subjectCatMap = new Map(DATA.subjects.map((s) => [s.id, s.category || 'BNCC']));
+      let bnccTotal = 0;
+      let bnccPrime = 0;
+      for (const a of DATA.timetable) {
+        const cat = a.subject_category || subjectCatMap.get(a.subject_id) || 'BNCC';
+        if (cat === 'BNCC' || cat === 'Formação Geral Básica') {
+          const cls = classById.get(a.class_id);
+          const shift = cls ? cls.shift || 'Manhã' : 'Manhã';
+          const cNp = window.HIEEngine.getShiftPeriods(DATA.settings, shift, cls?.level);
+          const cutoff = shift === 'Integral' ? window.HIEEngine.getIntegralLunchAfter(DATA.settings, cNp) : Math.ceil(cNp / 2);
+          bnccTotal++;
+          if (a.period < cutoff) bnccPrime++;
+        }
+      }
+      const bnccPct = bnccTotal ? Math.round((bnccPrime / bnccTotal) * 100) : 100;
+      const defaultName = `Versão ${(DATA.scenarios || []).length + 1}`;
+      try {
+        const res = await window.HIEStore.saveScenario(defaultName, {
+          gaps: analytics.totalGaps,
+          bnccPct,
+          lessons: DATA.timetable.length
+        });
+        await refresh();
+        toast(res.message);
+      } catch (err) {
+        toast(err.message, true);
+      }
+    },
+
+    async restoreScenario(id) {
+      try {
+        pushUndoSnapshot();
+        selectedSlot = null;
+        const res = await window.HIEStore.restoreScenario(id);
+        await refresh();
+        toast(res.message);
+      } catch (err) {
+        undoStack.pop();
+        toast(err.message, true);
+      }
+    },
+
+    async deleteScenario(id) {
+      try {
+        await window.HIEStore.deleteScenario(id);
+        await refresh();
+        toast('Versão removida.');
+      } catch (err) {
+        toast(err.message, true);
+      }
+    },
+
+    openCloneModal() {
+      if (!DATA || DATA.classes.length < 2) {
+        toast('Cadastre ao menos 2 turmas para clonar cargas horárias.', true);
+        return;
+      }
+      const classOpts = DATA.classes
+        .map((c) => `<option value="${c.id}">${esc(c.name)} (${esc(c.shift)})</option>`)
+        .join('');
+      const targetChecks = DATA.classes
+        .map(
+          (c) => `<label class="clone-check"><input type="checkbox" name="target_ids" value="${c.id}"> <span>${esc(c.name)} (${esc(c.shift)})</span></label>`
+        )
+        .join('');
+
+      openModal({
+        title: 'Clonar cargas horárias entre turmas',
+        bodyHtml: `
+          <form id="cloneLoadsForm" class="modal-form" onsubmit="HIE.submitCloneModal(event)">
+            <label>Turma de origem (copiar matriz desta turma)
+              <select name="source_id" required>${classOpts}</select>
+            </label>
+            <div>
+              <span class="clone-label">Turmas de destino (selecione uma ou mais):</span>
+              <div class="clone-grid">${targetChecks}</div>
+            </div>
+            <label class="clone-check">
+              <input type="checkbox" name="keep_teachers" checked>
+              <span>Manter os mesmos professores atribuídos (desmarque para definir depois)</span>
+            </label>
+          </form>`,
+        footHtml: `
+          <button type="button" class="btn light" onclick="HIE.closeModal(false)">Cancelar</button>
+          <button type="submit" form="cloneLoadsForm" class="btn primary">Clonar cargas</button>
+        `
+      });
+    },
+
+    async submitCloneModal(e) {
+      e.preventDefault();
+      const form = e.target;
+      const sourceId = form.querySelector('[name="source_id"]')?.value;
+      const targetIds = Array.from(form.querySelectorAll('input[name="target_ids"]:checked')).map((el) => el.value);
+      const keepTeachers = Boolean(form.querySelector('input[name="keep_teachers"]')?.checked);
+      try {
+        const res = await window.HIEStore.cloneClassRequirements(sourceId, targetIds, keepTeachers);
+        closeModal(true);
+        await refresh();
+        toast(res.message);
       } catch (err) {
         toast(err.message, true);
       }
@@ -1364,6 +1622,7 @@
       const ok = await confirmModal('Excluir registro', 'Confirma a exclusão deste registro? Esta ação não pode ser desfeita.', 'Excluir', true);
       if (!ok) return;
       try {
+        selectedSlot = null;
         await window.HIEStore.deleteItem(kind, id);
         await refresh();
         toast('Registro excluído.');
@@ -1824,6 +2083,7 @@
     async importExcel(file) {
       if (!file) return;
       try {
+        selectedSlot = null;
         const res = await window.HIEExcel.importExcel(file, window.HIEStore);
         await refresh();
         toast(res.message || 'Planilha importada com sucesso.');
@@ -2130,6 +2390,7 @@
     async importJson(file) {
       if (!file) return;
       try {
+        selectedSlot = null;
         const res = await window.HIEStore.importJson(file);
         await refresh();
         toast(res.message);
@@ -2161,7 +2422,25 @@
   });
 
   document.addEventListener('keydown', (e) => {
+    const tag = (e.target && e.target.tagName) || '';
+    const isInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+    if (!isInput && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+      if (undoStack.length) {
+        e.preventDefault();
+        HIE.undoTimetable();
+        return;
+      }
+    }
+    if (!isInput && (e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z'))) {
+      if (redoStack.length) {
+        e.preventDefault();
+        HIE.redoTimetable();
+        return;
+      }
+    }
     if (e.key === 'Escape') {
+      const help = document.getElementById('hieHelpDrawer');
+      if (help && !help.hidden) return;
       const modal = document.getElementById('hieModal');
       if (modal && !modal.hidden) closeModal(false);
       else if (selectedSlot) HIE.cancelSelection();
