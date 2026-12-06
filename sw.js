@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hei-escolar-v4';
+const CACHE_NAME = 'hei-escolar-v5';
 const APP_SHELL = [
   './',
   './index.html',

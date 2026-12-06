@@ -25,6 +25,7 @@
   const INITIAL_USERS = [
     {
       username: 'admin',
+      email: 'admin@escola.edu.br',
       name: 'Administrador',
       role: 'Administrador',
       salt: 'hie_s_adm_26',
@@ -32,6 +33,7 @@
     },
     {
       username: 'direcao',
+      email: 'direcao@escola.edu.br',
       name: 'Direção Escolar',
       role: 'Direção',
       salt: 'hie_s_dir_26',
@@ -39,6 +41,7 @@
     },
     {
       username: 'coordenacao',
+      email: 'coordenacao@escola.edu.br',
       name: 'Coordenação Pedagógica',
       role: 'Coordenação',
       salt: 'hie_s_coo_26',
@@ -46,6 +49,7 @@
     },
     {
       username: 'secretaria',
+      email: 'secretaria@escola.edu.br',
       name: 'Secretaria Escolar',
       role: 'Secretaria',
       salt: 'hie_s_sec_26',
@@ -176,19 +180,30 @@
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          const valid = parsed.filter((u) => u && u.username && u.salt && u.hash);
-          if (valid.length > 0) return valid;
+          let changed = false;
+          const valid = parsed
+            .filter((u) => u && u.username && u.salt && u.hash)
+            .map((u) => {
+              if (!u.email) {
+                const def = INITIAL_USERS.find((d) => normIdent(d.username) === normIdent(u.username));
+                if (def && def.email) {
+                  changed = true;
+                  return { ...u, email: def.email };
+                }
+              }
+              return u;
+            });
+          if (valid.length > 0) {
+            if (changed) saveLocalUsers(valid);
+            return valid;
+          }
         }
       }
     } catch {
       // fallback para contas iniciais
     }
     const seeded = INITIAL_USERS.map((u) => ({ ...u }));
-    try {
-      localStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(seeded));
-    } catch {
-      // ignora erro de quota / file://
-    }
+    saveLocalUsers(seeded);
     return seeded;
   }
 
@@ -311,21 +326,26 @@
       }
       return loadLocalUsers().map((u) => ({
         username: u.username,
+        email: u.email || '',
         name: u.name,
         role: u.role
       }));
     },
 
-    async createUser({ username, name, role, password }) {
+    async createUser({ username, email, name, role, password }) {
       if (!this.can('manage_users')) {
         throw new Error('Apenas o Administrador pode criar usuários.');
       }
       const cleanUser = String(username || '').trim().toLowerCase();
+      const cleanEmail = String(email || '').trim().toLowerCase();
       const cleanName = String(name || '').trim();
       const cleanRole = VALID_ROLES.includes(role) ? role : 'Secretaria';
       const rawPass = String(password || '');
       if (!/^[a-z0-9._-]{3,32}$/.test(cleanUser)) {
         throw new Error('O usuário deve ter de 3 a 32 caracteres (letras minúsculas, números, ponto, hífen ou _).');
+      }
+      if (cleanEmail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cleanEmail)) {
+        throw new Error('Informe um e-mail institucional válido.');
       }
       if (!cleanName) throw new Error('Informe o nome completo ou setor do usuário.');
       if (rawPass.length < 6) throw new Error('A senha inicial deve ter pelo menos 6 caracteres.');
@@ -334,7 +354,13 @@
         const res = await fetch('/api/auth/users', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...this.getAuthHeaders() },
-          body: JSON.stringify({ username: cleanUser, name: cleanName, role: cleanRole, password: rawPass })
+          body: JSON.stringify({
+            username: cleanUser,
+            email: cleanEmail,
+            name: cleanName,
+            role: cleanRole,
+            password: rawPass
+          })
         });
         const data = await res.json().catch(() => ({}));
         if (res.status === 401) this.handleUnauthorized();
@@ -346,16 +372,20 @@
       if (users.some((u) => String(u.username || '').toLowerCase() === cleanUser)) {
         throw new Error(`Já existe um usuário "${cleanUser}".`);
       }
+      if (cleanEmail && users.some((u) => String(u.email || '').trim().toLowerCase() === cleanEmail)) {
+        throw new Error(`O e-mail institucional "${cleanEmail}" já está cadastrado.`);
+      }
       const salt = generateSalt();
       users.push({
         username: cleanUser,
+        email: cleanEmail,
         name: cleanName,
         role: cleanRole,
         salt,
         hash: hashPassword(salt, rawPass)
       });
       saveLocalUsers(users);
-      appendLocalAudit('USER_CREATED', `Usuário ${cleanUser} (${cleanRole}) criado.`);
+      appendLocalAudit('USER_CREATED', `Usuário ${cleanUser} (${cleanEmail || 'sem e-mail'} · ${cleanRole}) criado.`);
       return { ok: true, message: `Usuário "${cleanUser}" criado com sucesso.` };
     },
 
@@ -422,58 +452,55 @@
     },
 
     async login(username, password) {
-      const cleanUser = normIdent(username);
+      const rawIdent = String(username || '').trim().replace(/^[`'"]+|[`'"]+$/g, '').trim();
+      const cleanEmail = rawIdent.toLowerCase();
+      const cleanUser = normIdent(rawIdent);
       const passVariants = cleanPassVariants(password);
       if (!cleanUser || !passVariants.length) {
-        throw new Error('Informe usuário e senha.');
+        throw new Error('Informe usuário ou e-mail institucional e senha.');
       }
 
       if (isServerMode()) {
         const res = await fetch('/api/auth/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username: cleanUser, password: passVariants[0] })
+          body: JSON.stringify({ username: rawIdent, password: passVariants[0] })
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
-          throw new Error(data.error || 'Usuário ou senha inválidos.');
+          throw new Error(data.error || 'Usuário/e-mail ou senha inválidos.');
         }
         authToken = data.token || null;
-        currentUser = data.user || { username: cleanUser, name: cleanUser, role: 'Usuário' };
+        currentUser = data.user || { username: cleanUser, email: '', name: cleanUser, role: 'Usuário' };
         notify();
         return { ...currentUser };
       }
 
+      // Consulta o banco local de usuários cadastrados (por e-mail institucional ou usuário)
       const users = loadLocalUsers();
-      const findUser = (list) =>
-        list.find(
-          (u) =>
-            normIdent(u.username) === cleanUser ||
-            normIdent(u.name) === cleanUser ||
-            normIdent(u.role) === cleanUser
-        );
-      let found = findUser(users);
-      // Fallback seguro: garante que contas iniciais de senha.md existam caso o storage esteja incompleto
+      const found = users.find(
+        (u) =>
+          (u.email && String(u.email).trim().toLowerCase() === cleanEmail) ||
+          normIdent(u.username) === cleanUser ||
+          normIdent(u.name) === cleanUser ||
+          normIdent(u.role) === cleanUser
+      );
       if (!found) {
-        const initialMatch = findUser(INITIAL_USERS);
-        if (initialMatch && !users.some((u) => normIdent(u.username) === normIdent(initialMatch.username))) {
-          found = { ...initialMatch };
-          users.push(found);
-          saveLocalUsers(users);
-        }
+        throw new Error('Usuário ou e-mail institucional não encontrado no banco de dados.');
       }
-      const passwordOk = found && passVariants.some((p) => hashPassword(found.salt, p) === found.hash);
-      if (!found || !passwordOk) {
-        throw new Error('Usuário ou senha inválidos.');
+      const passwordOk = passVariants.some((p) => hashPassword(found.salt, p) === found.hash);
+      if (!passwordOk) {
+        throw new Error('Senha incorreta para este usuário.');
       }
 
       currentUser = {
         username: found.username,
+        email: found.email || '',
         name: found.name,
         role: found.role
       };
       authToken = null;
-      appendLocalAudit('LOGIN', `Acesso autenticado no modo navegador.`, currentUser);
+      appendLocalAudit('LOGIN', `Acesso autenticado no modo navegador (${cleanEmail}).`, currentUser);
       notify();
       return { ...currentUser };
     },

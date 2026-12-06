@@ -64,24 +64,28 @@ DEFAULT_SHIFT_PERIODS = {
 INITIAL_USERS = [
     (
         "admin",
+        "admin@escola.edu.br",
         "Administrador",
         "Administrador",
         "pbkdf2:sha256:600000$115F5Tjr4tC3rZy0$0eb8712596214931404b3a80518abf16d5e6a4703077040aa76bc6f9018ea8f0",
     ),
     (
         "direcao",
+        "direcao@escola.edu.br",
         "Direção Escolar",
         "Direção",
         "pbkdf2:sha256:600000$892eRp3wR5m6OCpG$33dd41c672573932d58563882d55cadbb5fca589ced660ae370811f8a41896e5",
     ),
     (
         "coordenacao",
+        "coordenacao@escola.edu.br",
         "Coordenação Pedagógica",
         "Coordenação",
         "pbkdf2:sha256:600000$5eooxzMA9uJ14Y2k$09a899d5edfa97358013d36e26dc1bb5f3e34d5c2ab1b6c192730bf1272c2296",
     ),
     (
         "secretaria",
+        "secretaria@escola.edu.br",
         "Secretaria Escolar",
         "Secretaria",
         "pbkdf2:sha256:600000$UwjUpxi5IUDMPQPG$664ac4dd05b44b27dbefa29f9721596325d3a7043eb2ac8c57a59e678936d2dd",
@@ -381,6 +385,7 @@ CREATE TABLE IF NOT EXISTS requirements (
 CREATE TABLE IF NOT EXISTS users (
  id INTEGER PRIMARY KEY AUTOINCREMENT,
  username TEXT NOT NULL UNIQUE,
+ email TEXT DEFAULT '',
  name TEXT NOT NULL,
  role TEXT NOT NULL DEFAULT 'Usuário',
  password_hash TEXT NOT NULL
@@ -448,11 +453,20 @@ def init_db():
     tt_cols = [r["name"] for r in c.execute("PRAGMA table_info(timetable)").fetchall()]
     if "locked" not in tt_cols:
         c.execute("ALTER TABLE timetable ADD COLUMN locked INTEGER NOT NULL DEFAULT 0")
+    user_cols = [r["name"] for r in c.execute("PRAGMA table_info(users)").fetchall()]
+    if "email" not in user_cols:
+        c.execute("ALTER TABLE users ADD COLUMN email TEXT DEFAULT ''")
     if c.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
         c.executemany(
-            "INSERT OR IGNORE INTO users(username, name, role, password_hash) VALUES(?,?,?,?)",
+            "INSERT OR IGNORE INTO users(username, email, name, role, password_hash) VALUES(?,?,?,?,?)",
             INITIAL_USERS,
         )
+    else:
+        for uname, uemail, _, _, _ in INITIAL_USERS:
+            c.execute(
+                "UPDATE users SET email=? WHERE LOWER(username)=? AND (email IS NULL OR TRIM(email)='')",
+                (uemail, uname),
+            )
     c.commit()
     c.close()
 
@@ -523,31 +537,41 @@ def normalize_ident(val):
 @app.post("/api/auth/login")
 def auth_login():
     d = request.json or {}
-    ident = normalize_ident(d.get("username"))
+    raw_ident = str(d.get("username") or "").strip().strip("`'\"").strip()
+    ident_email = raw_ident.lower()
+    ident_norm = normalize_ident(raw_ident)
     raw_pass = str(d.get("password") or "")
     pass_candidates = []
     for cand in (raw_pass, raw_pass.strip(), raw_pass.strip().strip("`").strip()):
         if cand and cand not in pass_candidates:
             pass_candidates.append(cand)
-    if not ident or not pass_candidates:
-        return jsonify(error="Informe usuário e senha."), 400
+    if not ident_norm or not pass_candidates:
+        return jsonify(error="Informe usuário ou e-mail institucional e senha."), 400
     all_users = rows("SELECT * FROM users")
     u = next(
         (
             row
             for row in all_users
-            if normalize_ident(row["username"]) == ident
-            or normalize_ident(row["name"]) == ident
-            or normalize_ident(row["role"]) == ident
+            if (row.get("email") and str(row["email"]).strip().lower() == ident_email)
+            or normalize_ident(row["username"]) == ident_norm
+            or normalize_ident(row["name"]) == ident_norm
+            or normalize_ident(row["role"]) == ident_norm
         ),
         None,
     )
-    if not u or not any(check_password_hash(u["password_hash"], p) for p in pass_candidates):
-        return jsonify(error="Usuário ou senha inválidos."), 401
+    if not u:
+        return jsonify(error="Usuário ou e-mail institucional não encontrado no banco de dados."), 401
+    if not any(check_password_hash(u["password_hash"], p) for p in pass_candidates):
+        return jsonify(error="Senha incorreta para este usuário."), 401
     token = secrets.token_urlsafe(32)
-    user_info = {"username": u["username"], "name": u["name"], "role": u["role"]}
+    user_info = {
+        "username": u["username"],
+        "email": u.get("email") or "",
+        "name": u["name"],
+        "role": u["role"],
+    }
     ACTIVE_TOKENS[token] = user_info
-    log_audit("LOGIN", "Acesso autenticado no servidor local.", user_info)
+    log_audit("LOGIN", f"Acesso autenticado no servidor ({ident_email}).", user_info)
     return jsonify(ok=True, token=token, user=user_info)
 
 
@@ -588,7 +612,7 @@ def list_users_api():
     session_user = current_session_user()
     if not session_user or session_user.get("role") != "Administrador":
         return jsonify(error="Apenas o Administrador pode gerenciar usuários."), 403
-    users = rows("SELECT username, name, role FROM users ORDER BY username")
+    users = rows("SELECT username, email, name, role FROM users ORDER BY username")
     return jsonify(ok=True, users=users)
 
 
@@ -599,11 +623,18 @@ def create_user_api():
         return jsonify(error="Apenas o Administrador pode criar usuários."), 403
     d = request.json or {}
     username = str(d.get("username") or "").strip().lower()
+    email = str(d.get("email") or "").strip().lower()
     name = str(d.get("name") or "").strip()
     role = str(d.get("role") or "Secretaria").strip()
     password = str(d.get("password") or "")
     if not re.match(r"^[a-z0-9._-]{3,32}$", username):
         return jsonify(error="Usuário inválido (3 a 32 caracteres: a-z, 0-9, ., -, _)."), 400
+    if email and not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+        return jsonify(error="Informe um e-mail institucional válido."), 400
+    if email:
+        dup_email = rows("SELECT id FROM users WHERE LOWER(email)=?", (email,))
+        if dup_email:
+            return jsonify(error=f'O e-mail institucional "{email}" já está cadastrado.'), 400
     if not name:
         return jsonify(error="Informe o nome completo ou setor do usuário."), 400
     if role not in VALID_ROLES:
@@ -613,10 +644,10 @@ def create_user_api():
     try:
         pw_hash = generate_password_hash(password, method="pbkdf2:sha256:600000")
         execute(
-            "INSERT INTO users(username, name, role, password_hash) VALUES(?,?,?,?)",
-            (username, name, role, pw_hash),
+            "INSERT INTO users(username, email, name, role, password_hash) VALUES(?,?,?,?,?)",
+            (username, email, name, role, pw_hash),
         )
-        log_audit("USER_CREATED", f"Usuário {username} ({role}) criado.", session_user)
+        log_audit("USER_CREATED", f"Usuário {username} ({email or 'sem e-mail'} · {role}) criado.", session_user)
         return jsonify(ok=True, message=f'Usuário "{username}" criado com sucesso.')
     except sqlite3.IntegrityError:
         return jsonify(error=f'Já existe um usuário "{username}".'), 400

@@ -4,12 +4,14 @@
 
 ## Credenciais iniciais de acesso
 
-| Usuário | Nome / Perfil | Senha Inicial |
-| :--- | :--- | :--- |
-| `admin` | Administrador | `Admin@2026` |
-| `direcao` | Direção Escolar | `Direcao@2026` |
-| `coordenacao` | Coordenação Pedagógica | `Coord@2026` |
-| `secretaria` | Secretaria Escolar | `Secretaria@2026` |
+No campo **Usuário ou E-mail Institucional**, você pode entrar usando o **usuário** ou o **e-mail institucional** cadastrado no banco de dados:
+
+| Usuário | E-mail Institucional | Nome / Perfil | Senha Inicial |
+| :--- | :--- | :--- | :--- |
+| `admin` | `admin@escola.edu.br` | Administrador | `Admin@2026` |
+| `direcao` | `direcao@escola.edu.br` | Direção Escolar | `Direcao@2026` |
+| `coordenacao` | `coordenacao@escola.edu.br` | Coordenação Pedagógica | `Coord@2026` |
+| `secretaria` | `secretaria@escola.edu.br` | Secretaria Escolar | `Secretaria@2026` |
 
 ## Perfis de acesso (RBAC) e governança
 
@@ -19,6 +21,14 @@
 | `Direção` | Gestão escolar completa, **Trilha de Auditoria**, exportação de relatórios executivos e limpeza de dados |
 | `Coordenação` | Planejamento pedagógico, ementas, turmas, docentes, cargas, geração/edição de grades e configurações |
 | `Secretaria` | Cadastros operacionais, consulta/impressão de grades, Substituto Rápido, WhatsApp e calendário `.ics` |
+
+## Validação no banco de dados e cadastro de novos usuários
+
+- Ao tentar acessar o sistema, o H.E.I consulta diretamente o banco de usuários cadastrados (tabela `users` no SQLite `hie.db` no modo servidor, ou base local `hie_auth_users_v1` no modo navegador) verificando:
+  1. Se o **usuário** ou **e-mail institucional** existe no banco de dados;
+  2. Se a **senha informada** confere com o hash armazenado para aquela conta.
+- Contas não cadastradas ou removidas têm o acesso bloqueado imediatamente.
+- Para cadastrar novos usuários com **e-mail institucional**, acesse com o perfil **Administrador** em **Configurações → Gestão de Usuários e Perfis de Acesso**.
 
 ## Comportamento de sessão
 

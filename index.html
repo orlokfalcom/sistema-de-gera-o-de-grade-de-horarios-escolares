@@ -9,7 +9,7 @@
   <meta name="theme-color" content="#2457d6">
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/svg+xml" href="./static/logo.svg">
-  <link rel="stylesheet" href="./static/style.css?v=4">
+  <link rel="stylesheet" href="./static/style.css?v=5">
 </head>
 <body class="auth-locked">
   <section id="authGate" class="auth-gate" aria-label="Acesso ao sistema H.E.I">
@@ -21,14 +21,14 @@
         <div>
           <div class="auth-eyebrow">ACESSO RESTRITO • H.E.I</div>
           <h1>Horário Escolar Inteligente</h1>
-          <p>Informe seu usuário e senha para acessar o planejamento escolar.</p>
+          <p>Informe seu usuário ou e-mail institucional e senha para acessar o planejamento escolar.</p>
         </div>
       </div>
 
       <form id="authLoginForm" class="auth-form" method="post" action="javascript:void(0)" onsubmit="HIE.submitLogin(event)" autocomplete="off">
         <label class="auth-field">
-          <span>Usuário</span>
-          <input id="authUsername" name="username" type="text" placeholder="Ex.: admin" autocomplete="username" required autofocus>
+          <span>Usuário ou E-mail Institucional</span>
+          <input id="authUsername" name="username" type="text" placeholder="Ex.: admin ou admin@escola.edu.br" autocomplete="username" required autofocus>
         </label>
         <label class="auth-field">
           <span>Senha</span>
@@ -793,6 +793,7 @@
           </div>
           <form id="createUserForm" class="form-grid" onsubmit="HIE.createAuthUser(event)">
             <input name="username" placeholder="Usuário (ex.: maria.coord)" required pattern="[a-z0-9._-]{3,32}" title="3 a 32 caracteres: letras minúsculas, números, ., -, _">
+            <input name="email" type="email" placeholder="E-mail institucional (ex.: maria@escola.edu.br)">
             <input name="name" placeholder="Nome / Setor" required>
             <select name="role">
               <option value="Secretaria">Secretaria</option>
@@ -979,13 +980,13 @@
     <small>F1</small>
   </button>
 
-  <script src="./static/auth.js?v=4"></script>
-  <script src="./static/engine.js?v=4"></script>
-  <script src="./static/storage.js?v=4"></script>
-  <script src="./static/excel.js?v=4"></script>
-  <script src="./static/tools.js?v=4"></script>
-  <script src="./static/app.js?v=4"></script>
-  <script src="./static/help.js?v=4"></script>
+  <script src="./static/auth.js?v=5"></script>
+  <script src="./static/engine.js?v=5"></script>
+  <script src="./static/storage.js?v=5"></script>
+  <script src="./static/excel.js?v=5"></script>
+  <script src="./static/tools.js?v=5"></script>
+  <script src="./static/app.js?v=5"></script>
+  <script src="./static/help.js?v=5"></script>
   <script async src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {

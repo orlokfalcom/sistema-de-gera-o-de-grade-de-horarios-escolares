@@ -1407,7 +1407,7 @@
                 <div class="data-row">
                   <div>
                     <b>${esc(u.name)}</b>
-                    <small>@${esc(u.username)} · <span class="badge">${esc(u.role)}</span>${isMe ? ' · <em>Você</em>' : ''}</small>
+                    <small>@${esc(u.username)}${u.email ? ` · ${esc(u.email)}` : ''} · <span class="badge">${esc(u.role)}</span>${isMe ? ' · <em>Você</em>' : ''}</small>
                   </div>
                   <div class="row-actions">
                     <button type="button" class="btn light small-btn" onclick="HIE.openResetUserPassModal('${esc(u.username)}')">Redefinir senha</button>
@@ -2914,6 +2914,7 @@
       try {
         const res = await window.HIEAuth.createUser({
           username: fd.get('username'),
+          email: fd.get('email'),
           name: fd.get('name'),
           role: fd.get('role'),
           password: fd.get('password')
