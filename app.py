@@ -1,4 +1,5 @@
 from collections import Counter
+from datetime import datetime, timezone
 import io
 import json
 import math
@@ -383,6 +384,14 @@ CREATE TABLE IF NOT EXISTS users (
  role TEXT NOT NULL DEFAULT 'Usuário',
  password_hash TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS audit_logs (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ timestamp TEXT NOT NULL,
+ username TEXT NOT NULL,
+ role TEXT NOT NULL,
+ action TEXT NOT NULL,
+ detail TEXT DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS timetable (
  id INTEGER PRIMARY KEY AUTOINCREMENT, class_id INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
  subject_id INTEGER NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
@@ -466,6 +475,31 @@ def execute(sql, args=()):
         c.close()
 
 
+VALID_ROLES = {"Administrador", "Direção", "Coordenação", "Secretaria"}
+
+
+def current_session_user():
+    token = request.headers.get("X-Auth-Token", "").strip()
+    return ACTIVE_TOKENS.get(token) if token else None
+
+
+def log_audit(action, detail="", actor=None):
+    user = actor or current_session_user() or {"username": "sistema", "role": "Sistema"}
+    try:
+        execute(
+            "INSERT INTO audit_logs(timestamp, username, role, action, detail) VALUES(?,?,?,?,?)",
+            (
+                datetime.now(timezone.utc).isoformat(),
+                str(user.get("username") or "sistema"),
+                str(user.get("role") or "Sistema"),
+                str(action or "EVENTO")[:64],
+                str(detail or "")[:400],
+            ),
+        )
+    except Exception:
+        pass
+
+
 @app.before_request
 def require_api_auth():
     if not request.path.startswith("/api/"):
@@ -492,6 +526,7 @@ def auth_login():
     token = secrets.token_urlsafe(32)
     user_info = {"username": u["username"], "name": u["name"], "role": u["role"]}
     ACTIVE_TOKENS[token] = user_info
+    log_audit("LOGIN", "Acesso autenticado no servidor local.", user_info)
     return jsonify(ok=True, token=token, user=user_info)
 
 
@@ -502,14 +537,15 @@ def auth_logout():
         d = request.get_json(silent=True) or {}
         token = str(d.get("token") or "").strip()
     if token:
-        ACTIVE_TOKENS.pop(token, None)
+        prev = ACTIVE_TOKENS.pop(token, None)
+        if prev:
+            log_audit("LOGOUT", "Sessão encerrada.", prev)
     return jsonify(ok=True)
 
 
 @app.post("/api/auth/change-password")
 def auth_change_password():
-    token = request.headers.get("X-Auth-Token", "").strip()
-    session_user = ACTIVE_TOKENS.get(token)
+    session_user = current_session_user()
     if not session_user:
         return jsonify(error="Sessão inválida. Faça login novamente."), 401
     d = request.json or {}
@@ -522,7 +558,106 @@ def auth_change_password():
         return jsonify(error="Senha atual incorreta."), 400
     new_hash = generate_password_hash(new_password, method="pbkdf2:sha256:600000")
     execute("UPDATE users SET password_hash=? WHERE id=?", (new_hash, found[0]["id"]))
+    log_audit("PASSWORD_CHANGE", "Usuário alterou a própria senha.", session_user)
     return jsonify(ok=True, message="Senha alterada com sucesso.")
+
+
+@app.get("/api/auth/users")
+def list_users_api():
+    session_user = current_session_user()
+    if not session_user or session_user.get("role") != "Administrador":
+        return jsonify(error="Apenas o Administrador pode gerenciar usuários."), 403
+    users = rows("SELECT username, name, role FROM users ORDER BY username")
+    return jsonify(ok=True, users=users)
+
+
+@app.post("/api/auth/users")
+def create_user_api():
+    session_user = current_session_user()
+    if not session_user or session_user.get("role") != "Administrador":
+        return jsonify(error="Apenas o Administrador pode criar usuários."), 403
+    d = request.json or {}
+    username = str(d.get("username") or "").strip().lower()
+    name = str(d.get("name") or "").strip()
+    role = str(d.get("role") or "Secretaria").strip()
+    password = str(d.get("password") or "")
+    if not re.match(r"^[a-z0-9._-]{3,32}$", username):
+        return jsonify(error="Usuário inválido (3 a 32 caracteres: a-z, 0-9, ., -, _)."), 400
+    if not name:
+        return jsonify(error="Informe o nome completo ou setor do usuário."), 400
+    if role not in VALID_ROLES:
+        role = "Secretaria"
+    if len(password) < 6:
+        return jsonify(error="A senha inicial deve ter pelo menos 6 caracteres."), 400
+    try:
+        pw_hash = generate_password_hash(password, method="pbkdf2:sha256:600000")
+        execute(
+            "INSERT INTO users(username, name, role, password_hash) VALUES(?,?,?,?)",
+            (username, name, role, pw_hash),
+        )
+        log_audit("USER_CREATED", f"Usuário {username} ({role}) criado.", session_user)
+        return jsonify(ok=True, message=f'Usuário "{username}" criado com sucesso.')
+    except sqlite3.IntegrityError:
+        return jsonify(error=f'Já existe um usuário "{username}".'), 400
+
+
+@app.post("/api/auth/users/<username>/password")
+def reset_user_password_api(username):
+    session_user = current_session_user()
+    if not session_user or session_user.get("role") != "Administrador":
+        return jsonify(error="Apenas o Administrador pode redefinir senhas."), 403
+    target = str(username or "").strip().lower()
+    d = request.json or {}
+    new_password = str(d.get("new_password") or "")
+    if len(new_password) < 6:
+        return jsonify(error="A nova senha deve ter pelo menos 6 caracteres."), 400
+    found = rows("SELECT id FROM users WHERE LOWER(username)=?", (target,))
+    if not found:
+        return jsonify(error="Usuário não encontrado."), 404
+    pw_hash = generate_password_hash(new_password, method="pbkdf2:sha256:600000")
+    execute("UPDATE users SET password_hash=? WHERE id=?", (pw_hash, found[0]["id"]))
+    log_audit("USER_PASSWORD_RESET", f"Senha de {target} redefinida pelo administrador.", session_user)
+    return jsonify(ok=True, message=f'Senha de "{target}" redefinida.')
+
+
+@app.delete("/api/auth/users/<username>")
+def delete_user_api(username):
+    session_user = current_session_user()
+    if not session_user or session_user.get("role") != "Administrador":
+        return jsonify(error="Apenas o Administrador pode excluir usuários."), 403
+    target = str(username or "").strip().lower()
+    if session_user["username"].lower() == target:
+        return jsonify(error="Você não pode excluir o usuário conectado no momento."), 400
+    found = rows("SELECT id, role FROM users WHERE LOWER(username)=?", (target,))
+    if not found:
+        return jsonify(error="Usuário não encontrado."), 404
+    if found[0]["role"] == "Administrador":
+        admins = rows("SELECT COUNT(*) AS cnt FROM users WHERE role='Administrador'")[0]["cnt"]
+        if admins <= 1:
+            return jsonify(error="Não é possível excluir o último Administrador do sistema."), 400
+    execute("DELETE FROM users WHERE id=?", (found[0]["id"],))
+    log_audit("USER_DELETED", f"Usuário {target} removido.", session_user)
+    return jsonify(ok=True, message=f'Usuário "{target}" removido.')
+
+
+@app.get("/api/audit")
+def get_audit_logs_api():
+    session_user = current_session_user()
+    if not session_user or session_user.get("role") not in ("Administrador", "Direção"):
+        return jsonify(error="Apenas Administrador e Direção podem consultar o log de auditoria."), 403
+    limit = max(1, min(300, int(request.args.get("limit", 120) or 120)))
+    logs = rows("SELECT * FROM audit_logs ORDER BY id DESC LIMIT ?", (limit,))
+    return jsonify(ok=True, logs=logs)
+
+
+@app.post("/api/audit")
+def add_audit_log_api():
+    session_user = current_session_user()
+    if not session_user:
+        return jsonify(error="Sessão inválida."), 401
+    d = request.json or {}
+    log_audit(d.get("action") or "EVENTO", d.get("detail") or "", session_user)
+    return jsonify(ok=True)
 
 
 @app.route("/")

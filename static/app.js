@@ -15,6 +15,11 @@
   let redoStack = [];
   let toastTimer = null;
   let activeModalResolver = null;
+  let lastHeatmapData = null;
+  let selectedHeatmapSlot = null;
+  let cmdList = [];
+  let cmdActiveIdx = 0;
+  let cachedAuditLogs = [];
 
   function pushUndoSnapshot() {
     if (!DATA || !DATA.timetable || window.HIEStore.mode === 'server') return;
@@ -186,6 +191,7 @@
       undoStack = [];
       redoStack = [];
       if (window.HIEHelp) window.HIEHelp.close();
+      closeCommandPalette();
       closeModal(false);
       const passInput = document.getElementById('authPassword');
       if (passInput) {
@@ -247,9 +253,12 @@
     renderAvailability();
     renderSchedule();
     renderPedagogyStepper();
+    renderQualityDashboard();
     renderHealthPanel();
     renderShiftSummary();
     renderToolsPanel();
+    renderHeatmap();
+    refreshGovernance();
 
     document.getElementById('schoolName').value = DATA.settings.school_name || '';
     const netEl = document.getElementById('networkType');
@@ -836,12 +845,21 @@
 
     const bnccPrimePct = bnccTotal ? Math.round((bnccPrime / bnccTotal) * 100) : 100;
     const analytics = window.HIEEngine.computeTeacherAnalytics(DATA);
+    const quality = window.HIEEngine.computeQualityScore ? window.HIEEngine.computeQualityScore(DATA) : null;
 
     if (summaryEl) {
+      const qGradeCls = quality
+        ? quality.score >= 88
+          ? 'q-badge-ok'
+          : quality.score >= 70
+            ? 'q-badge-warn'
+            : 'q-badge-bad'
+        : '';
       summaryEl.innerHTML = `
         <div class="schedule-meta">
+          ${quality && quality.hasSchedule ? `<span class="q-pill ${qGradeCls}" title="${esc(quality.label)}">★ Índice <b>${quality.score}/100</b> (${esc(quality.grade)})</span>` : ''}
           <span><b>${DATA.timetable.length}</b> aulas alocadas</span>
-          <span><b>0</b> conflitos obrigatórios</span>
+          <span><b>${quality ? quality.hardConflicts : 0}</b> conflitos obrigatórios</span>
           <span><b>${bnccPrimePct}%</b> BNCC nos horários prioritários</span>
           <span><b>${techDoubleBlocks}</b> bloco${techDoubleBlocks === 1 ? '' : 's'} técnico${techDoubleBlocks === 1 ? '' : 's'}</span>
           <span><b>${analytics.totalGaps}</b> janela${analytics.totalGaps === 1 ? '' : 's'} docente${analytics.totalGaps === 1 ? '' : 's'}</span>
@@ -962,6 +980,7 @@
 
               let targetCls = '';
               let targetTitle = '';
+              let targetActionPill = '';
               if (selectedSlot && selectedSlot.classId === entity.id && !isSelected) {
                 const check = window.HIEEngine.validateMoveOrSwap(
                   DATA,
@@ -972,8 +991,11 @@
                   p
                 );
                 if (check.ok) {
-                  targetCls = ' slot-valid-target';
+                  targetCls = check.isSwap ? ' slot-valid-target slot-swap-target' : ' slot-valid-target slot-move-target';
                   targetTitle = check.isSwap ? 'Clique para trocar de lugar com esta aula' : 'Clique para mover para este horário';
+                  targetActionPill = check.isSwap
+                    ? '<span class="slot-action-tag tag-swap">⇄ Trocar</span>'
+                    : '<span class="slot-action-tag tag-move">✓ Mover</span>';
                 } else {
                   targetCls = ' slot-invalid-target';
                   targetTitle = check.reason;
@@ -997,10 +1019,11 @@
                       <button type="button" class="lock-btn ${x.locked ? 'locked' : ''}" title="${x.locked ? 'Aula travada (clique para destravar)' : 'Travar aula neste horário'}" onclick="event.stopPropagation(); HIE.toggleLock(${entity.id}, ${d}, ${p})">${x.locked ? '🔒' : '🔓'}</button>
                     </div>
                     <small>${esc(sub)}</small>
+                    ${targetActionPill}
                   </div>
                 </td>`;
               } else {
-                html += `<td class="empty-slot${targetCls} interactive-cell" title="${esc(targetTitle)}" ${dndAttrs}></td>`;
+                html += `<td class="empty-slot${targetCls} interactive-cell" title="${esc(targetTitle)}" ${dndAttrs}>${targetActionPill}</td>`;
               }
             } else {
               // Teacher or Room view (can have multiple shifts at same period index, e.g., Manhã + Tarde)
@@ -1201,6 +1224,360 @@
   function togglePrintPageBreak() {
     const chk = document.getElementById('printOnePerPage');
     document.body.classList.toggle('print-page-breaks', chk ? chk.checked : true);
+  }
+
+  // ===== Executive Quality Gauge, Heatmap, Governance & Command Palette =====
+  function renderQualityDashboard() {
+    const el = document.getElementById('qualityDashboard');
+    if (!el || !DATA || !window.HIEEngine?.computeQualityScore) return;
+    const q = window.HIEEngine.computeQualityScore(DATA);
+    if (!q.hasSchedule) {
+      el.innerHTML = '';
+      el.style.display = 'none';
+      return;
+    }
+    el.style.display = 'block';
+    const radius = 42;
+    const circ = 2 * Math.PI * radius;
+    const offset = circ - (q.score / 100) * circ;
+    const tone = q.score >= 88 ? 'tone-ok' : q.score >= 70 ? 'tone-warn' : 'tone-bad';
+
+    el.innerHTML = `
+      <div class="quality-card ${tone}">
+        <div class="quality-gauge">
+          <svg viewBox="0 0 100 100" aria-hidden="true">
+            <circle class="q-track" cx="50" cy="50" r="${radius}"></circle>
+            <circle class="q-fill" cx="50" cy="50" r="${radius}" stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${offset.toFixed(1)}"></circle>
+          </svg>
+          <div class="quality-gauge-center">
+            <strong>${q.score}</strong>
+            <span>Nota ${esc(q.grade)}</span>
+          </div>
+        </div>
+        <div class="quality-body">
+          <div class="quality-head">
+            <div>
+              <div class="eyebrow">ÍNDICE EXECUTIVO DE QUALIDADE PEDAGÓGICA</div>
+              <h3>${esc(q.label)}</h3>
+            </div>
+            <div class="actions">
+              <button type="button" class="btn light small-btn" onclick="HIE.tab('schedule')">Ver grade</button>
+              <button type="button" class="btn primary small-btn" onclick="HIE.openExecutiveReport()">📄 Relatório Executivo (PDF)</button>
+            </div>
+          </div>
+          <div class="quality-bars">
+            ${q.breakdown
+              .map(
+                (b) => `
+              <div class="q-bar-item">
+                <div class="q-bar-top">
+                  <span>${esc(b.label)}</span>
+                  <b>${b.value}% <small>(${esc(b.detail)})</small></b>
+                </div>
+                <div class="q-bar-track"><div class="q-bar-fill" style="width:${b.value}%"></div></div>
+              </div>`
+              )
+              .join('')}
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function renderHeatmap() {
+    const gridEl = document.getElementById('heatmapGrid');
+    const inspEl = document.getElementById('heatmapInspector');
+    const bandEl = document.getElementById('heatmapBandSelect');
+    if (!gridEl || !DATA || !window.HIETools?.computeOccupancyHeatmap) return;
+
+    if (!DATA.timetable.length) {
+      gridEl.innerHTML = '<div class="empty">Gere a grade de horários para visualizar o mapa de calor operacional da escola.</div>';
+      if (inspEl) inspEl.innerHTML = '';
+      lastHeatmapData = null;
+      return;
+    }
+
+    const band = bandEl ? bandEl.value : 'all';
+    const hm = window.HIETools.computeOccupancyHeatmap(DATA, band);
+    lastHeatmapData = hm;
+
+    const heatLevel = (pct) => {
+      if (pct >= 85) return 'heat-4';
+      if (pct >= 60) return 'heat-3';
+      if (pct >= 30) return 'heat-2';
+      if (pct > 0) return 'heat-1';
+      return 'heat-0';
+    };
+
+    let html = `<div class="heatmap-wrap"><table class="heatmap-table"><thead><tr><th>Aula</th>${hm.days
+      .map((d) => `<th>${esc(d)}</th>`)
+      .join('')}</tr></thead><tbody>`;
+
+    for (let p = 0; p < hm.periodCount; p++) {
+      html += `<tr><td class="hm-period">${p + 1}ª aula</td>`;
+      for (let d = 0; d < hm.nd; d++) {
+        const cell = hm.cells[p][d];
+        const isSel = selectedHeatmapSlot && selectedHeatmapSlot.day === d && selectedHeatmapSlot.period === p;
+        html += `<td>
+          <button type="button" class="hm-cell ${heatLevel(cell.occupancyPct)}${isSel ? ' is-selected' : ''}"
+            onclick="HIE.inspectHeatmapCell(${d}, ${p})"
+            title="${cell.lessonCount} aula(s) ativa(s) · ${cell.freeTeachers.length} docente(s) livre(s)">
+            <b>${cell.occupancyPct}%</b>
+            <small>${cell.lessonCount} aula${cell.lessonCount === 1 ? '' : 's'} · ${cell.freeTeachers.length} livre${cell.freeTeachers.length === 1 ? '' : 's'}</small>
+          </button>
+        </td>`;
+      }
+      html += '</tr>';
+    }
+    html += '</tbody></table></div>';
+    gridEl.innerHTML = html;
+
+    if (selectedHeatmapSlot) {
+      const { day, period } = selectedHeatmapSlot;
+      if (hm.cells[period] && hm.cells[period][day]) {
+        renderHeatmapInspector(hm.cells[period][day]);
+        return;
+      }
+    }
+    if (inspEl) {
+      inspEl.innerHTML = '<div class="hm-hint">Clique em qualquer célula do mapa acima para inspecionar aulas ativas, professores disponíveis (livres) e salas vagas naquele horário.</div>';
+    }
+  }
+
+  function renderHeatmapInspector(cell) {
+    const inspEl = document.getElementById('heatmapInspector');
+    if (!inspEl || !cell) return;
+    const dayName = window.HIETools.DAYNAMES[cell.day] || DAYNAMES[cell.day] || `Dia ${cell.day + 1}`;
+    inspEl.innerHTML = `
+      <div class="hm-detail-card">
+        <div class="hm-detail-head">
+          <b>${esc(dayName)} · ${cell.period + 1}ª aula</b>
+          <span>${cell.lessonCount} turma(s) em aula · ${cell.freeTeachers.length} docente(s) livre(s) · ${cell.freeRooms.length} sala(s) livre(s)</span>
+        </div>
+        <div class="hm-detail-cols">
+          <div>
+            <h4>Docentes livres (disponíveis p/ cobertura ou reunião)</h4>
+            <div class="hm-chips">
+              ${cell.freeTeachers.length
+                ? cell.freeTeachers.map((t) => `<span class="hm-chip chip-green">${esc(t.name)}</span>`).join('')
+                : '<span class="muted">Nenhum docente livre neste horário.</span>'}
+            </div>
+          </div>
+          <div>
+            <h4>Salas e laboratórios livres</h4>
+            <div class="hm-chips">
+              ${cell.freeRooms.length
+                ? cell.freeRooms.map((r) => `<span class="hm-chip chip-blue">${esc(r.name)}</span>`).join('')
+                : '<span class="muted">Todas as salas cadastradas estão ocupadas.</span>'}
+            </div>
+          </div>
+          <div>
+            <h4>Aulas em andamento (${cell.activeLessons.length})</h4>
+            <div class="hm-chips">
+              ${cell.activeLessons.length
+                ? cell.activeLessons.map((a) => `<span class="hm-chip">${esc(a.class_name)}: ${esc(a.subject_name)} (${esc(a.teacher_name || '-')})</span>`).join('')
+                : '<span class="muted">Nenhuma aula alocada neste slot.</span>'}
+            </div>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  async function refreshGovernance() {
+    const section = document.getElementById('governanceSection');
+    const usersCard = document.getElementById('adminUsersCard');
+    const auditCard = document.getElementById('auditLogCard');
+    if (!section || !window.HIEAuth || !window.HIEAuth.isAuthenticated()) return;
+
+    const canManageUsers = window.HIEAuth.can('manage_users');
+    const canViewAudit = window.HIEAuth.can('view_audit');
+    section.hidden = !canManageUsers && !canViewAudit;
+    if (usersCard) usersCard.hidden = !canManageUsers;
+    if (auditCard) auditCard.hidden = !canViewAudit;
+
+    if (canManageUsers) {
+      const listEl = document.getElementById('adminUsersList');
+      try {
+        const users = await window.HIEAuth.listUsers();
+        const me = window.HIEAuth.getUser();
+        if (listEl) {
+          listEl.innerHTML = users
+            .map((u) => {
+              const isMe = me && me.username.toLowerCase() === u.username.toLowerCase();
+              return `
+                <div class="data-row">
+                  <div>
+                    <b>${esc(u.name)}</b>
+                    <small>@${esc(u.username)} · <span class="badge">${esc(u.role)}</span>${isMe ? ' · <em>Você</em>' : ''}</small>
+                  </div>
+                  <div class="row-actions">
+                    <button type="button" class="btn light small-btn" onclick="HIE.openResetUserPassModal('${esc(u.username)}')">Redefinir senha</button>
+                    ${isMe ? '' : `<button type="button" class="btn danger-btn small-btn" onclick="HIE.deleteAuthUser('${esc(u.username)}')">Remover</button>`}
+                  </div>
+                </div>`;
+            })
+            .join('');
+        }
+      } catch (err) {
+        if (listEl) listEl.innerHTML = `<div class="empty">${esc(err.message)}</div>`;
+      }
+    }
+
+    if (canViewAudit) {
+      const auditEl = document.getElementById('auditLogsList');
+      try {
+        const logs = await window.HIEAuth.getAuditLogs(100);
+        cachedAuditLogs = logs;
+        if (auditEl) {
+          if (!logs.length) {
+            auditEl.innerHTML = '<div class="empty">Nenhum evento registrado na auditoria ainda.</div>';
+          } else {
+            auditEl.innerHTML = `
+              <table class="audit-table">
+                <thead>
+                  <tr><th>Data/Hora</th><th>Usuário</th><th>Perfil</th><th>Ação</th><th>Detalhes</th></tr>
+                </thead>
+                <tbody>
+                  ${logs
+                    .map((l) => {
+                      const dt = l.timestamp ? new Date(l.timestamp).toLocaleString('pt-BR') : '—';
+                      return `<tr>
+                        <td><small>${esc(dt)}</small></td>
+                        <td><b>${esc(l.username)}</b></td>
+                        <td><span class="badge">${esc(l.role)}</span></td>
+                        <td><code>${esc(l.action)}</code></td>
+                        <td>${esc(l.detail)}</td>
+                      </tr>`;
+                    })
+                    .join('')}
+                </tbody>
+              </table>`;
+          }
+        }
+      } catch (err) {
+        if (auditEl) auditEl.innerHTML = `<div class="empty">${esc(err.message)}</div>`;
+      }
+    }
+  }
+
+  function buildCommandItems(query = '') {
+    const q = norm(query);
+    const items = [
+      { group: 'Ações Rápidas', icon: '✦', title: 'Gerar horários otimizados', sub: 'Executa motor CSP + Simulated Annealing', run: () => HIE.generate() },
+      { group: 'Ações Rápidas', icon: '📄', title: 'Emitir Relatório Executivo (PDF)', sub: 'Resumo institucional, índice de qualidade e LDB', run: () => HIE.openExecutiveReport() },
+      { group: 'Ações Rápidas', icon: '🔄', title: 'Abrir Substituto Rápido', sub: 'Encontrar docentes livres por falta', run: () => { tab('tools'); } },
+      { group: 'Ações Rápidas', icon: '🔥', title: 'Ver Mapa de Calor da Escola', sub: 'Ocupação por dia/horário e professores livres', run: () => { tab('tools'); document.getElementById('heatmapGrid')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); } },
+      { group: 'Ações Rápidas', icon: '☾', title: 'Alternar Modo Claro / Escuro', sub: 'Alterar tema visual', run: () => HIE.toggleTheme() },
+      { group: 'Ações Rápidas', icon: '?', title: 'Abrir Assistente IA (F1)', sub: 'Diagnóstico inteligente e guia SEE-MG', run: () => window.HIEHelp?.open() },
+      { group: 'Ações Rápidas', icon: '🔑', title: 'Alterar minha senha', sub: 'Trocar senha do usuário conectado', run: () => HIE.openChangePasswordModal() },
+      { group: 'Ações Rápidas', icon: '⎋', title: 'Sair (Encerrar sessão)', sub: 'Voltar imediatamente para a tela de login', run: () => HIE.logout() },
+      { group: 'Navegação', icon: '◈', title: 'Visão geral', sub: 'Painel executivo e índice de qualidade', run: () => tab('overview') },
+      { group: 'Navegação', icon: '☰', title: 'Ementas dos cursos', sub: 'BNCC, Técnico SEE-MG, EMTI e EFTI', run: () => tab('syllabi') },
+      { group: 'Navegação', icon: '▣', title: 'Turmas', sub: 'Cadastro e regras por turno', run: () => tab('classes') },
+      { group: 'Navegação', icon: '◎', title: 'Disciplinas', sub: 'Componentes curriculares e áreas', run: () => tab('subjects') },
+      { group: 'Navegação', icon: '◉', title: 'Professores', sub: 'Carga PEB e disponibilidade granular', run: () => tab('teachers') },
+      { group: 'Navegação', icon: '◫', title: 'Salas e ambientes', sub: 'Salas comuns, laboratórios e quadras', run: () => tab('rooms') },
+      { group: 'Navegação', icon: '⊞', title: 'Cargas horárias', sub: 'Vínculo turma × disciplina × professor', run: () => tab('loads') },
+      { group: 'Navegação', icon: '▦', title: 'Grade de horários', sub: 'Por Turma, Professor, Sala e Mural', run: () => tab('schedule') },
+      { group: 'Navegação', icon: '⚙', title: 'Configurações & Governança', sub: 'Perfis SEE-MG, RBAC e Trilha de Auditoria', run: () => tab('settings') }
+    ];
+
+    if (DATA) {
+      for (const c of DATA.classes || []) {
+        items.push({
+          group: 'Turmas',
+          icon: '▣',
+          title: c.name,
+          sub: `${c.level} · ${c.shift}`,
+          run: () => {
+            tab('schedule');
+            HIE.setScheduleView('class');
+            const f = document.getElementById('scheduleFilter');
+            if (f) f.value = String(c.id);
+            renderSchedule();
+          }
+        });
+      }
+      for (const t of DATA.teachers || []) {
+        items.push({
+          group: 'Professores',
+          icon: '◉',
+          title: t.name,
+          sub: `Limite: ${t.max_weekly || 16} aulas/sem`,
+          run: () => {
+            tab('schedule');
+            HIE.setScheduleView('teacher');
+            const f = document.getElementById('scheduleFilter');
+            if (f) f.value = String(t.id);
+            renderSchedule();
+          }
+        });
+      }
+      for (const r of DATA.rooms || []) {
+        items.push({
+          group: 'Salas',
+          icon: '◫',
+          title: r.name,
+          sub: `${r.room_type} · cap. ${r.capacity || 40}`,
+          run: () => {
+            tab('schedule');
+            HIE.setScheduleView('room');
+            const f = document.getElementById('scheduleFilter');
+            if (f) f.value = String(r.id);
+            renderSchedule();
+          }
+        });
+      }
+    }
+
+    if (!q) return items.slice(0, 14);
+    return items
+      .filter((it) => norm(`${it.group} ${it.title} ${it.sub}`).includes(q))
+      .slice(0, 16);
+  }
+
+  function renderCommandResults() {
+    const resEl = document.getElementById('cmdResults');
+    if (!resEl) return;
+    if (!cmdList.length) {
+      resEl.innerHTML = '<div class="cmd-empty">Nenhum comando ou registro encontrado.</div>';
+      return;
+    }
+    if (cmdActiveIdx >= cmdList.length) cmdActiveIdx = 0;
+    if (cmdActiveIdx < 0) cmdActiveIdx = cmdList.length - 1;
+
+    resEl.innerHTML = cmdList
+      .map(
+        (it, idx) => `
+        <button type="button" class="cmd-item ${idx === cmdActiveIdx ? 'active' : ''}" role="option" aria-selected="${idx === cmdActiveIdx}" onclick="HIE.runCommand(${idx})">
+          <span class="cmd-item-ico">${it.icon}</span>
+          <span class="cmd-item-main">
+            <b>${esc(it.title)}</b>
+            <small>${esc(it.sub)}</small>
+          </span>
+          <span class="cmd-item-group">${esc(it.group)}</span>
+        </button>`
+      )
+      .join('');
+  }
+
+  function openCommandPalette() {
+    if (window.HIEAuth && !window.HIEAuth.isAuthenticated()) return;
+    const modal = document.getElementById('hieCmdPalette');
+    const input = document.getElementById('cmdSearchInput');
+    if (!modal) return;
+    modal.hidden = false;
+    if (input) {
+      input.value = '';
+      setTimeout(() => input.focus(), 30);
+    }
+    cmdActiveIdx = 0;
+    cmdList = buildCommandItems('');
+    renderCommandResults();
+  }
+
+  function closeCommandPalette() {
+    const modal = document.getElementById('hieCmdPalette');
+    if (modal) modal.hidden = true;
   }
 
   // ===== Edit Record Modal =====
@@ -1715,6 +2092,7 @@
         const res = await window.HIEStore.generateSchedule();
         await refresh();
         tab('schedule');
+        window.HIEAuth?.logAction('SCHEDULE_GENERATED', res.message || `${DATA?.timetable?.length || 0} aulas geradas.`);
         toast(res.message);
       } catch (err) {
         toast(err.message, true);
@@ -2445,6 +2823,7 @@
         selectedSlot = null;
         const res = await window.HIEStore.importJson(file);
         await refresh();
+        window.HIEAuth?.logAction('BACKUP_RESTORED', `Backup JSON restaurado (${file.name}).`);
         toast(res.message);
       } catch (err) {
         toast(err.message, true);
@@ -2453,6 +2832,10 @@
     },
 
     async clearAll() {
+      if (window.HIEAuth && !window.HIEAuth.can('clear_all')) {
+        toast('Apenas Administrador ou Direção podem limpar todos os dados.', true);
+        return;
+      }
       const ok = await confirmModal(
         'Limpar todos os dados',
         'Tem certeza que deseja apagar todos os cadastros e horários salvos neste navegador? Faça um backup JSON antes se desejar preservar os dados.',
@@ -2462,8 +2845,153 @@
       if (!ok) return;
       selectedSlot = null;
       window.HIEStore.clearAll();
+      window.HIEAuth?.logAction('DATA_CLEARED', 'Todos os dados locais da escola foram limpos.');
       await refresh();
       toast('Todos os dados foram limpos.');
+    },
+
+    renderHeatmap,
+    refreshGovernance,
+    openCommandPalette,
+    closeCommandPalette,
+
+    inspectHeatmapCell(day, period) {
+      selectedHeatmapSlot = { day, period };
+      renderHeatmap();
+    },
+
+    openExecutiveReport() {
+      if (!DATA || !window.HIETools?.buildExecutiveReportHTML) return;
+      const quality = window.HIEEngine.computeQualityScore ? window.HIEEngine.computeQualityScore(DATA) : null;
+      const user = window.HIEAuth ? window.HIEAuth.getUser() : null;
+      const html = window.HIETools.buildExecutiveReportHTML(DATA, quality, user);
+      const win = window.open('', '_blank');
+      if (!win) {
+        toast('Permita pop-ups para visualizar e imprimir o Relatório Executivo.', true);
+        return;
+      }
+      win.document.open();
+      win.document.write(html);
+      win.document.close();
+      window.HIEAuth?.logAction('REPORT_EXPORTED', `Relatório Executivo emitido (Índice ${quality?.score ?? '—'}/100).`);
+    },
+
+    onCommandInput() {
+      const val = document.getElementById('cmdSearchInput')?.value || '';
+      cmdActiveIdx = 0;
+      cmdList = buildCommandItems(val);
+      renderCommandResults();
+    },
+
+    onCommandKeyDown(e) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        cmdActiveIdx++;
+        renderCommandResults();
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        cmdActiveIdx--;
+        renderCommandResults();
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        if (cmdList[cmdActiveIdx]) this.runCommand(cmdActiveIdx);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        closeCommandPalette();
+      }
+    },
+
+    runCommand(idx) {
+      const item = cmdList[idx];
+      closeCommandPalette();
+      if (item && typeof item.run === 'function') item.run();
+    },
+
+    async createAuthUser(e) {
+      e.preventDefault();
+      if (!window.HIEAuth) return;
+      const fd = new FormData(e.target);
+      try {
+        const res = await window.HIEAuth.createUser({
+          username: fd.get('username'),
+          name: fd.get('name'),
+          role: fd.get('role'),
+          password: fd.get('password')
+        });
+        e.target.reset();
+        await refreshGovernance();
+        toast(res.message || 'Usuário criado com sucesso.');
+      } catch (err) {
+        toast(err.message, true);
+      }
+    },
+
+    openResetUserPassModal(username) {
+      openModal({
+        title: `Redefinir senha — @${username}`,
+        bodyHtml: `
+          <form id="resetUserPassForm" class="edit-modal-form" onsubmit="HIE.submitResetUserPass(event, '${esc(username)}')">
+            <label>Nova senha (mínimo 6 caracteres)
+              <input name="new_password" type="password" minlength="6" autocomplete="new-password" required>
+            </label>
+          </form>`,
+        footHtml: `
+          <button type="button" class="btn light" onclick="HIE.closeModal(false)">Cancelar</button>
+          <button type="submit" form="resetUserPassForm" class="btn primary">Redefinir senha</button>`
+      });
+    },
+
+    async submitResetUserPass(e, username) {
+      e.preventDefault();
+      const pass = new FormData(e.target).get('new_password');
+      try {
+        const res = await window.HIEAuth.resetUserPassword(username, pass);
+        closeModal(true);
+        await refreshGovernance();
+        toast(res.message || 'Senha redefinida.');
+      } catch (err) {
+        toast(err.message, true);
+      }
+    },
+
+    async deleteAuthUser(username) {
+      const ok = await confirmModal(
+        `Remover usuário @${username}`,
+        `Deseja remover permanentemente a conta "@${username}"?`,
+        'Remover usuário',
+        true
+      );
+      if (!ok) return;
+      try {
+        const res = await window.HIEAuth.deleteUser(username);
+        await refreshGovernance();
+        toast(res.message || 'Usuário removido.');
+      } catch (err) {
+        toast(err.message, true);
+      }
+    },
+
+    exportAuditCsv() {
+      if (!cachedAuditLogs.length) {
+        toast('Não há registros de auditoria para exportar.', true);
+        return;
+      }
+      const lines = ['DataHora;Usuario;Perfil;Acao;Detalhes'];
+      for (const l of cachedAuditLogs) {
+        lines.push(
+          [l.timestamp, l.username, l.role, l.action, l.detail]
+            .map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`)
+            .join(';')
+        );
+      }
+      const blob = new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `HEI_auditoria_${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast('Trilha de auditoria exportada em CSV.');
     },
 
     async submitLogin(e) {
@@ -2570,6 +3098,13 @@
 
   document.addEventListener('keydown', (e) => {
     if (window.HIEAuth && !window.HIEAuth.isAuthenticated()) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      const pal = document.getElementById('hieCmdPalette');
+      if (pal && !pal.hidden) closeCommandPalette();
+      else openCommandPalette();
+      return;
+    }
     const tag = (e.target && e.target.tagName) || '';
     const isInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
     if (!isInput && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
@@ -2587,12 +3122,21 @@
       }
     }
     if (e.key === 'Escape') {
+      const pal = document.getElementById('hieCmdPalette');
+      if (pal && !pal.hidden) {
+        closeCommandPalette();
+        return;
+      }
       const help = document.getElementById('hieHelpDrawer');
       if (help && !help.hidden) return;
       const modal = document.getElementById('hieModal');
       if (modal && !modal.hidden) closeModal(false);
       else if (selectedSlot) HIE.cancelSelection();
     }
+  });
+
+  document.getElementById('hieCmdPalette')?.addEventListener('click', (e) => {
+    if (e.target.id === 'hieCmdPalette') closeCommandPalette();
   });
 
   document.getElementById('hieModal')?.addEventListener('click', (e) => {

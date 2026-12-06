@@ -419,6 +419,238 @@
     URL.revokeObjectURL(url);
   }
 
+  /**
+   * 5. MAPA DE CALOR OPERACIONAL (Ocupação de Turmas, Docentes e Salas por Dia × Aula)
+   */
+  function computeOccupancyHeatmap(data, bandFilter = 'all') {
+    const settings = data?.settings || { days_per_week: 5, periods_per_day: 6 };
+    const nd = Math.max(1, Math.min(6, Number(settings.days_per_week) || 5));
+    const classes = data?.classes || [];
+    const teachers = data?.teachers || [];
+    const rooms = data?.rooms || [];
+    const timetable = data?.timetable || [];
+    const availMap = data?.availability || {};
+    const classById = new Map(classes.map((c) => [Number(c.id), c]));
+
+    const bandNum = bandFilter === 'all' ? null : Number(bandFilter);
+    const maxNp = global.HIEEngine ? global.HIEEngine.getMaxPeriods(settings, classes) : 6;
+    const periodCount = bandNum === null ? maxNp : Math.min(maxNp, 6);
+
+    const cells = [];
+    let maxLessons = 0;
+
+    for (let p = 0; p < periodCount; p++) {
+      const row = [];
+      for (let d = 0; d < nd; d++) {
+        const activeLessons = timetable.filter((a) => {
+          if (Number(a.day) !== d) return false;
+          const cls = classById.get(Number(a.class_id));
+          const shift = cls ? cls.shift || 'Manhã' : 'Manhã';
+          if (bandNum === null) return Number(a.period) === p;
+          const phys = global.HIEEngine.mapToPhysicalSlot(settings, shift, Number(a.period));
+          return phys.band === bandNum && phys.bandPeriod === p;
+        });
+
+        const busyTeacherIds = new Set(activeLessons.map((a) => Number(a.teacher_id)).filter(Boolean));
+        const busyRoomIds = new Set(activeLessons.map((a) => Number(a.room_id)).filter(Boolean));
+
+        const freeTeachers = teachers.filter((t) => {
+          const tid = Number(t.id);
+          if (busyTeacherIds.has(tid)) return false;
+          if (availMap[`${tid}_${d}_${p}`] === 0) return false;
+          return true;
+        });
+        const freeRooms = rooms.filter((r) => !busyRoomIds.has(Number(r.id)));
+
+        const eligibleClasses = classes.filter((c) => {
+          const sh = c.shift || 'Manhã';
+          const cNp = global.HIEEngine.getShiftPeriods(settings, sh, c.level);
+          if (bandNum === null) return p < cNp;
+          for (let cp = 0; cp < cNp; cp++) {
+            const phys = global.HIEEngine.mapToPhysicalSlot(settings, sh, cp);
+            if (phys.band === bandNum && phys.bandPeriod === p) return true;
+          }
+          return false;
+        }).length;
+
+        const occupancyPct = eligibleClasses
+          ? Math.min(100, Math.round((activeLessons.length / eligibleClasses) * 100))
+          : 0;
+
+        if (activeLessons.length > maxLessons) maxLessons = activeLessons.length;
+
+        row.push({
+          day: d,
+          period: p,
+          activeLessons,
+          lessonCount: activeLessons.length,
+          eligibleClasses,
+          occupancyPct,
+          busyTeacherCount: busyTeacherIds.size,
+          freeTeachers,
+          busyRoomCount: busyRoomIds.size,
+          freeRooms
+        });
+      }
+      cells.push(row);
+    }
+
+    return {
+      nd,
+      periodCount,
+      days: DAYSHORT.slice(0, nd),
+      cells,
+      maxLessons
+    };
+  }
+
+  /**
+   * 6. RELATÓRIO EXECUTIVO INSTITUCIONAL (Pronto para Impressão / PDF)
+   */
+  function buildExecutiveReportHTML(data, quality, user) {
+    const settings = data?.settings || {};
+    const school = settings.school_name || 'Minha Escola';
+    const loc = [settings.city, settings.uf].filter(Boolean).join('/');
+    const network = settings.network_type || 'Rede Pública / LDB Nacional';
+    const now = new Date();
+    const dateStr = now.toLocaleDateString('pt-BR', { dateStyle: 'long' });
+    const timeStr = now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    const ldbRows = computeLdbCompliance(data || {});
+    const analytics = global.HIEEngine ? global.HIEEngine.computeTeacherAnalytics(data || {}) : { totalGaps: 0, teachers: [] };
+    const totalLessons = (data?.timetable || []).length;
+    const resp = user ? `${user.name} (${user.role})` : 'Gestão Escolar';
+
+    return `<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Relatório Executivo — ${esc(school)}</title>
+  <style>
+    @page { size: A4; margin: 16mm; }
+    * { box-sizing: border-box; }
+    body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; color: #17243a; margin: 0; padding: 24px; background: #fff; line-height: 1.45; }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 3px solid #17365d; padding-bottom: 14px; margin-bottom: 20px; }
+    .header h1 { margin: 4px 0 4px; font-size: 20px; color: #10213e; }
+    .eyebrow { font-size: 10px; font-weight: 700; letter-spacing: 1.5px; color: #2457d6; text-transform: uppercase; }
+    .meta { text-align: right; font-size: 11.5px; color: #52627a; }
+    .score-banner { display: flex; align-items: center; gap: 20px; background: #f4f8ff; border: 1px solid #d5e3ff; border-radius: 12px; padding: 16px 20px; margin-bottom: 20px; }
+    .score-circle { width: 78px; height: 78px; border-radius: 50%; background: #2457d6; color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; flex-shrink: 0; }
+    .score-circle strong { font-size: 24px; line-height: 1; }
+    .score-circle span { font-size: 11px; opacity: 0.9; margin-top: 2px; }
+    .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 20px; }
+    .kpi { border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; }
+    .kpi small { display: block; font-size: 10.5px; color: #64748b; }
+    .kpi strong { font-size: 18px; color: #10213e; }
+    h2 { font-size: 14px; color: #10213e; margin: 20px 0 8px; padding-bottom: 4px; border-bottom: 1px solid #e2e8f0; }
+    table { width: 100%; border-collapse: collapse; font-size: 11.5px; margin-bottom: 16px; }
+    th, td { border: 1px solid #dbe2ec; padding: 6px 8px; text-align: left; }
+    th { background: #17365d; color: #fff; font-weight: 600; }
+    tr:nth-child(even) td { background: #f8fafd; }
+    .ok { color: #158059; font-weight: 700; }
+    .warn { color: #c34c4c; font-weight: 700; }
+    .pillars { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 8px; }
+    .pillar { background: #fff; border: 1px solid #dbe4f3; border-radius: 8px; padding: 8px; font-size: 11px; }
+    .pillar b { display: block; font-size: 14px; color: #2457d6; }
+    .signatures { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; margin-top: 42px; page-break-inside: avoid; }
+    .sig { border-top: 1px solid #334155; padding-top: 6px; text-align: center; font-size: 11.5px; color: #475569; }
+    .print-bar { margin-bottom: 18px; display: flex; justify-content: flex-end; gap: 10px; }
+    .print-bar button { padding: 8px 14px; border-radius: 8px; border: 0; background: #2457d6; color: #fff; font-weight: 700; cursor: pointer; }
+    @media print { .print-bar { display: none; } body { padding: 0; } }
+  </style>
+</head>
+<body>
+  <div class="print-bar">
+    <button onclick="window.print()">🖨 Imprimir / Salvar PDF</button>
+  </div>
+  <header class="header">
+    <div>
+      <div class="eyebrow">H.E.I • Relatório Executivo de Planejamento Pedagógico</div>
+      <h1>${esc(school)}</h1>
+      <div style="font-size:12px;color:#475569">${esc(network)}${loc ? ` · ${esc(loc)}` : ''} · Calendário ${Number(settings.school_weeks) || 40} semanas (${Number(settings.days_per_week) || 5} dias/sem)</div>
+    </div>
+    <div class="meta">
+      <div><b>Emitido em:</b> ${esc(dateStr)} às ${esc(timeStr)}</div>
+      <div><b>Responsável:</b> ${esc(resp)}</div>
+    </div>
+  </header>
+
+  <section class="score-banner">
+    <div class="score-circle">
+      <strong>${quality?.hasSchedule ? quality.score : '—'}</strong>
+      <span>Nota ${esc(quality?.grade || '—')}</span>
+    </div>
+    <div style="flex:1">
+      <div style="font-size:15px;font-weight:800;color:#10213e">Índice de Qualidade Pedagógica: ${esc(quality?.label || 'Aguardando geração')}</div>
+      <div class="pillars">
+        ${(quality?.breakdown || [])
+          .map((b) => `<div class="pillar"><b>${b.value}%</b>${esc(b.label)}<div style="color:#64748b;font-size:10px">${esc(b.detail)}</div></div>`)
+          .join('')}
+      </div>
+    </div>
+  </section>
+
+  <section class="kpis">
+    <div class="kpi"><small>Turmas Ativas</small><strong>${(data?.classes || []).length}</strong></div>
+    <div class="kpi"><small>Corpo Docente</small><strong>${(data?.teachers || []).length}</strong></div>
+    <div class="kpi"><small>Aulas Alocadas</small><strong>${totalLessons}</strong></div>
+    <div class="kpi"><small>Janelas Docentes Totais</small><strong>${analytics.totalGaps}</strong></div>
+  </section>
+
+  <h2>1. Auditoria Legal de Carga Horária Anual (LDB / Lei 14.945/2024)</h2>
+  <table>
+    <thead>
+      <tr><th>Turma</th><th>Etapa / Turno</th><th>Aulas/sem</th><th>Horas Anuais</th><th>Mínimo Legal</th><th>Status</th></tr>
+    </thead>
+    <tbody>
+      ${ldbRows.length
+        ? ldbRows
+            .map(
+              (r) => `<tr>
+                <td><b>${esc(r.class_name)}</b></td>
+                <td>${esc(r.level)} · ${esc(r.shift)}</td>
+                <td>${r.totalLessons}</td>
+                <td><b>${r.annualHours}h</b> (${r.fgbAnnualHours}h FGB + ${r.flexAnnualHours}h Flex.)</td>
+                <td>${r.minAnnualHours}h</td>
+                <td class="${r.ok ? 'ok' : 'warn'}">${r.ok ? '✓ Conforme LDB' : `⚠ Déficit ${r.minAnnualHours - r.annualHours}h`}</td>
+              </tr>`
+            )
+            .join('')
+        : '<tr><td colspan="6">Nenhuma turma cadastrada.</td></tr>'}
+    </tbody>
+  </table>
+
+  <h2>2. Distribuição Docente, Regência e Janelas</h2>
+  <table>
+    <thead>
+      <tr><th>Professor(a)</th><th>Aulas Alocadas</th><th>Limite Semanal</th><th>Dias de Atuação</th><th>Janelas</th><th>Ocupação</th></tr>
+    </thead>
+    <tbody>
+      ${analytics.teachers.length
+        ? analytics.teachers
+            .map((t) => {
+              const pct = Math.round((t.allocated / Math.max(1, t.max_weekly)) * 100);
+              return `<tr>
+                <td><b>${esc(t.teacher_name)}</b></td>
+                <td>${t.allocated}</td>
+                <td>${t.max_weekly}</td>
+                <td>${t.daysWorked} dia(s)</td>
+                <td class="${t.gaps === 0 ? 'ok' : 'warn'}">${t.gaps}</td>
+                <td>${pct}%</td>
+              </tr>`;
+            })
+            .join('')
+        : '<tr><td colspan="6">Nenhum docente cadastrado.</td></tr>'}
+    </tbody>
+  </table>
+
+  <div class="signatures">
+    <div class="sig">Direção Escolar<br><small>${esc(school)}</small></div>
+    <div class="sig">Coordenação Pedagógica<br><small>Visto de Aprovação da Grade</small></div>
+  </div>
+</body>
+</html>`;
+  }
+
   global.HIETools = {
     DAYNAMES,
     DAYSHORT,
@@ -427,6 +659,8 @@
     computeLdbCompliance,
     computePisoLei11738,
     buildWhatsAppText,
-    exportICS
+    exportICS,
+    computeOccupancyHeatmap,
+    buildExecutiveReportHTML
   };
 })(window);

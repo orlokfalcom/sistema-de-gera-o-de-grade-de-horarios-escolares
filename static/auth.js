@@ -11,6 +11,15 @@
   'use strict';
 
   const USERS_STORAGE_KEY = 'hie_auth_users_v1';
+  const AUDIT_STORAGE_KEY = 'hie_audit_logs_v1';
+  const VALID_ROLES = ['Administrador', 'Direção', 'Coordenação', 'Secretaria'];
+
+  const ROLE_PERMISSIONS = {
+    Administrador: new Set(['manage_users', 'view_audit', 'edit_settings', 'clear_all', 'manage_schedule']),
+    Direção: new Set(['view_audit', 'edit_settings', 'clear_all', 'manage_schedule']),
+    Coordenação: new Set(['edit_settings', 'manage_schedule']),
+    Secretaria: new Set(['manage_schedule'])
+  };
 
   // Contas iniciais com hash SHA-256 + salt (senhas iniciais documentadas em senha.md)
   const INITIAL_USERS = [
@@ -169,6 +178,33 @@
     localStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(users));
   }
 
+  function loadLocalAudit() {
+    try {
+      const raw = localStorage.getItem(AUDIT_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function appendLocalAudit(action, detail = '', actor = currentUser) {
+    try {
+      const logs = loadLocalAudit();
+      logs.unshift({
+        id: Date.now() + Math.floor(Math.random() * 1000),
+        timestamp: new Date().toISOString(),
+        username: actor?.username || 'sistema',
+        role: actor?.role || 'Sistema',
+        action: String(action || 'EVENTO'),
+        detail: String(detail || '')
+      });
+      localStorage.setItem(AUDIT_STORAGE_KEY, JSON.stringify(logs.slice(0, 300)));
+    } catch {
+      // ignora erro de quota
+    }
+  }
+
   function notify() {
     const userCopy = currentUser ? { ...currentUser } : null;
     for (const cb of listeners) {
@@ -186,12 +222,20 @@
   }
 
   const Auth = {
+    VALID_ROLES,
+
     isAuthenticated() {
       return Boolean(currentUser);
     },
 
     getUser() {
       return currentUser ? { ...currentUser } : null;
+    },
+
+    can(permission) {
+      if (!currentUser) return false;
+      const perms = ROLE_PERMISSIONS[currentUser.role];
+      return Boolean(perms && perms.has(permission));
     },
 
     getAuthHeaders() {
@@ -201,6 +245,158 @@
     onChange(cb) {
       if (typeof cb === 'function') listeners.add(cb);
       return () => listeners.delete(cb);
+    },
+
+    async logAction(action, detail = '') {
+      if (!currentUser) return;
+      if (isServerMode()) {
+        fetch('/api/audit', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...this.getAuthHeaders() },
+          body: JSON.stringify({ action, detail })
+        }).catch(() => {});
+        return;
+      }
+      appendLocalAudit(action, detail, currentUser);
+    },
+
+    async getAuditLogs(limit = 120) {
+      if (!this.can('view_audit')) {
+        throw new Error('Apenas Administrador e Direção podem consultar o log de auditoria.');
+      }
+      if (isServerMode()) {
+        const res = await fetch(`/api/audit?limit=${Math.min(300, Number(limit) || 120)}`, {
+          headers: this.getAuthHeaders()
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 401) this.handleUnauthorized();
+        if (!res.ok) throw new Error(data.error || 'Erro ao carregar log de auditoria.');
+        return Array.isArray(data.logs) ? data.logs : [];
+      }
+      return loadLocalAudit().slice(0, Number(limit) || 120);
+    },
+
+    async listUsers() {
+      if (!this.can('manage_users')) {
+        throw new Error('Apenas o Administrador pode gerenciar usuários.');
+      }
+      if (isServerMode()) {
+        const res = await fetch('/api/auth/users', { headers: this.getAuthHeaders() });
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 401) this.handleUnauthorized();
+        if (!res.ok) throw new Error(data.error || 'Erro ao listar usuários.');
+        return Array.isArray(data.users) ? data.users : [];
+      }
+      return loadLocalUsers().map((u) => ({
+        username: u.username,
+        name: u.name,
+        role: u.role
+      }));
+    },
+
+    async createUser({ username, name, role, password }) {
+      if (!this.can('manage_users')) {
+        throw new Error('Apenas o Administrador pode criar usuários.');
+      }
+      const cleanUser = String(username || '').trim().toLowerCase();
+      const cleanName = String(name || '').trim();
+      const cleanRole = VALID_ROLES.includes(role) ? role : 'Secretaria';
+      const rawPass = String(password || '');
+      if (!/^[a-z0-9._-]{3,32}$/.test(cleanUser)) {
+        throw new Error('O usuário deve ter de 3 a 32 caracteres (letras minúsculas, números, ponto, hífen ou _).');
+      }
+      if (!cleanName) throw new Error('Informe o nome completo ou setor do usuário.');
+      if (rawPass.length < 6) throw new Error('A senha inicial deve ter pelo menos 6 caracteres.');
+
+      if (isServerMode()) {
+        const res = await fetch('/api/auth/users', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...this.getAuthHeaders() },
+          body: JSON.stringify({ username: cleanUser, name: cleanName, role: cleanRole, password: rawPass })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 401) this.handleUnauthorized();
+        if (!res.ok) throw new Error(data.error || 'Erro ao criar usuário.');
+        return data;
+      }
+
+      const users = loadLocalUsers();
+      if (users.some((u) => String(u.username || '').toLowerCase() === cleanUser)) {
+        throw new Error(`Já existe um usuário "${cleanUser}".`);
+      }
+      const salt = generateSalt();
+      users.push({
+        username: cleanUser,
+        name: cleanName,
+        role: cleanRole,
+        salt,
+        hash: hashPassword(salt, rawPass)
+      });
+      saveLocalUsers(users);
+      appendLocalAudit('USER_CREATED', `Usuário ${cleanUser} (${cleanRole}) criado.`);
+      return { ok: true, message: `Usuário "${cleanUser}" criado com sucesso.` };
+    },
+
+    async resetUserPassword(username, newPassword) {
+      if (!this.can('manage_users')) {
+        throw new Error('Apenas o Administrador pode redefinir senhas.');
+      }
+      const cleanUser = String(username || '').trim().toLowerCase();
+      const rawPass = String(newPassword || '');
+      if (rawPass.length < 6) throw new Error('A nova senha deve ter pelo menos 6 caracteres.');
+
+      if (isServerMode()) {
+        const res = await fetch(`/api/auth/users/${encodeURIComponent(cleanUser)}/password`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...this.getAuthHeaders() },
+          body: JSON.stringify({ new_password: rawPass })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 401) this.handleUnauthorized();
+        if (!res.ok) throw new Error(data.error || 'Erro ao redefinir senha.');
+        return data;
+      }
+
+      const users = loadLocalUsers();
+      const idx = users.findIndex((u) => String(u.username || '').toLowerCase() === cleanUser);
+      if (idx === -1) throw new Error('Usuário não encontrado.');
+      const salt = generateSalt();
+      users[idx] = { ...users[idx], salt, hash: hashPassword(salt, rawPass) };
+      saveLocalUsers(users);
+      appendLocalAudit('USER_PASSWORD_RESET', `Senha de ${cleanUser} redefinida pelo administrador.`);
+      return { ok: true, message: `Senha de "${cleanUser}" redefinida.` };
+    },
+
+    async deleteUser(username) {
+      if (!this.can('manage_users')) {
+        throw new Error('Apenas o Administrador pode excluir usuários.');
+      }
+      const cleanUser = String(username || '').trim().toLowerCase();
+      if (currentUser && currentUser.username.toLowerCase() === cleanUser) {
+        throw new Error('Você não pode excluir o usuário conectado no momento.');
+      }
+
+      if (isServerMode()) {
+        const res = await fetch(`/api/auth/users/${encodeURIComponent(cleanUser)}`, {
+          method: 'DELETE',
+          headers: this.getAuthHeaders()
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 401) this.handleUnauthorized();
+        if (!res.ok) throw new Error(data.error || 'Erro ao excluir usuário.');
+        return data;
+      }
+
+      const users = loadLocalUsers();
+      const target = users.find((u) => String(u.username || '').toLowerCase() === cleanUser);
+      if (!target) throw new Error('Usuário não encontrado.');
+      const adminCount = users.filter((u) => u.role === 'Administrador').length;
+      if (target.role === 'Administrador' && adminCount <= 1) {
+        throw new Error('Não é possível excluir o último Administrador do sistema.');
+      }
+      saveLocalUsers(users.filter((u) => String(u.username || '').toLowerCase() !== cleanUser));
+      appendLocalAudit('USER_DELETED', `Usuário ${cleanUser} removido.`);
+      return { ok: true, message: `Usuário "${cleanUser}" removido.` };
     },
 
     async login(username, password) {
@@ -238,11 +434,13 @@
         role: found.role
       };
       authToken = null;
+      appendLocalAudit('LOGIN', `Acesso autenticado no modo navegador.`, currentUser);
       notify();
       return { ...currentUser };
     },
 
     async logout({ silent = false } = {}) {
+      const prevUser = currentUser;
       const tokenToRevoke = authToken;
       clearMemorySession();
 
@@ -251,6 +449,8 @@
           method: 'POST',
           headers: { 'X-Auth-Token': tokenToRevoke }
         }).catch(() => {});
+      } else if (!silent && prevUser) {
+        appendLocalAudit('LOGOUT', 'Sessão encerrada manualmente.', prevUser);
       }
 
       if (!silent) {
@@ -301,6 +501,7 @@
         hash: hashPassword(newSalt, next)
       };
       saveLocalUsers(users);
+      appendLocalAudit('PASSWORD_CHANGE', 'Usuário alterou a própria senha.');
       return { ok: true, message: 'Senha alterada com sucesso.' };
     },
 

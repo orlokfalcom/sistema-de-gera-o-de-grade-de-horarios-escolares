@@ -934,7 +934,7 @@
 
     if (!dfs(0)) return null;
 
-    // ===== Fase 2: Refinamento Turbo (Busca Local + Simulated Annealing leve) =====
+    // ===== Fase 2: Refinamento Avançado (Simulated Annealing Real + Rastreamento do Melhor Estado) =====
     let refinedSwaps = 0;
     if (n >= 2) {
       const slotOwner = new Int32Array(numClasses * maxSlots).fill(-1);
@@ -971,6 +971,17 @@
             }
           }
         }
+        // Penalidade de dispersão no mesmo dia para disciplinas não-geminadas
+        for (let ci = 0; ci < numClasses; ci++) {
+          for (let si = 0; si < numSubjects; si++) {
+            const base = (ci * numSubjects + si) * nd;
+            for (let d = 0; d < nd; d++) {
+              const cnt = classSubjDayCount[base + d];
+              if (cnt > 2) sc += (cnt - 2) * 55;
+              else if (cnt === 2) sc += 10;
+            }
+          }
+        }
         if (priorityRules.minimize_teacher_gaps) {
           for (let ti = 0; ti < numTeachers; ti++) {
             for (let b = 0; b < NUM_BANDS; b++) {
@@ -1000,10 +1011,12 @@
         const p = slot % maxNp;
         const pIdx = physIndex(L.shift, d, p);
         const val = add ? 1 : 0;
+        const delta = add ? 1 : -1;
         usedClass[L.cIdx * maxSlots + slot] = val;
         usedTeacherBand[L.tIdx * bandStride + pIdx] = val;
         if (L.rIdx >= 0) usedRoomBand[L.rIdx * bandStride + pIdx] = val;
         classSubjSlot[(L.cIdx * numSubjects + L.sIdx) * maxSlots + slot] = val;
+        classSubjDayCount[(L.cIdx * numSubjects + L.sIdx) * nd + d] += delta;
         slotOwner[L.cIdx * maxSlots + slot] = add ? idx : -1;
       };
 
@@ -1019,9 +1032,16 @@
       };
 
       let curScore = evalFastScore();
-      const ITERATIONS = Math.min(1800, Math.max(400, n * 14));
+      let bestSaScore = curScore;
+      const bestAssigned = Int16Array.from(assignedSlot);
+      const ITERATIONS = Math.min(2600, Math.max(600, n * 18));
+      const T0 = 42;
+      const TEND = 0.5;
+      const cool = Math.pow(TEND / T0, 1 / Math.max(1, ITERATIONS));
+      let temp = T0;
 
       for (let it = 0; it < ITERATIONS; it++) {
+        temp *= cool;
         const idxA = Math.floor(rng() * n);
         const LA = lessons[idxA];
         const slotA = assignedSlot[idxA];
@@ -1043,9 +1063,14 @@
           toggleLessonState(idxA, slotB, true);
           assignedSlot[idxA] = slotB;
           const nextScore = evalFastScore();
-          if (nextScore < curScore) {
+          const delta = nextScore - curScore;
+          if (delta < 0 || (temp > 0.6 && rng() < Math.exp(-delta / temp))) {
             curScore = nextScore;
-            refinedSwaps++;
+            if (curScore < bestSaScore) {
+              bestSaScore = curScore;
+              bestAssigned.set(assignedSlot);
+              refinedSwaps++;
+            }
           } else {
             toggleLessonState(idxA, slotB, false);
             toggleLessonState(idxA, slotA, true);
@@ -1072,9 +1097,14 @@
           assignedSlot[idxA] = slotB;
           assignedSlot[idxB] = slotA;
           const nextScore = evalFastScore();
-          if (nextScore < curScore) {
+          const delta = nextScore - curScore;
+          if (delta < 0 || (temp > 0.6 && rng() < Math.exp(-delta / temp))) {
             curScore = nextScore;
-            refinedSwaps++;
+            if (curScore < bestSaScore) {
+              bestSaScore = curScore;
+              bestAssigned.set(assignedSlot);
+              refinedSwaps++;
+            }
           } else {
             toggleLessonState(idxA, slotB, false);
             toggleLessonState(idxB, slotA, false);
@@ -1084,6 +1114,13 @@
             assignedSlot[idxB] = slotB;
           }
         }
+      }
+
+      // Restaura o melhor estado global encontrado durante o Simulated Annealing
+      if (curScore > bestSaScore) {
+        for (let i = 0; i < n; i++) toggleLessonState(i, assignedSlot[i], false);
+        assignedSlot.set(bestAssigned);
+        for (let i = 0; i < n; i++) toggleLessonState(i, assignedSlot[i], true);
       }
     }
 
@@ -1181,10 +1218,186 @@
     };
   }
 
+  /**
+   * Mapeia todos os destinos possíveis (mover, trocar ou bloqueado com motivo)
+   * ao selecionar uma aula para edição interativa na grade.
+   */
+  function suggestValidDestinations(data, classId, fromDay, fromPeriod) {
+    const cid = Number(classId);
+    const fd = Number(fromDay);
+    const fp = Number(fromPeriod);
+    const settings = data.settings || { days_per_week: 5, periods_per_day: 6 };
+    const nd = Math.max(1, Math.min(6, Number(settings.days_per_week) || 5));
+    const cls = (data.classes || []).find((c) => Number(c.id) === cid);
+    const shift = cls ? cls.shift || 'Manhã' : 'Manhã';
+    const classNp = getShiftPeriods(settings, shift, cls?.level);
+    const timetable = data.timetable || [];
+
+    const map = {};
+    for (let d = 0; d < nd; d++) {
+      for (let p = 0; p < classNp; p++) {
+        const key = `${d}_${p}`;
+        if (d === fd && p === fp) {
+          map[key] = { status: 'origin', reason: 'Aula selecionada' };
+          continue;
+        }
+        const check = validateMoveOrSwap(data, cid, fd, fp, d, p);
+        if (check.ok) {
+          const occupied = timetable.some((x) => Number(x.class_id) === cid && x.day === d && x.period === p);
+          map[key] = {
+            status: occupied ? 'swap' : 'move',
+            reason: occupied ? 'Troca válida sem conflitos' : 'Movimento livre sem conflitos'
+          };
+        } else {
+          map[key] = {
+            status: 'blocked',
+            reason: check.reason || 'Conflito de horário'
+          };
+        }
+      }
+    }
+    return map;
+  }
+
+  /**
+   * Calcula o Índice Executivo de Qualidade Pedagógica (0–100) com nota (A+ a D)
+   * e detalhamento dos 5 pilares de excelência da grade.
+   */
+  function computeQualityScore(data) {
+    const timetable = data?.timetable || [];
+    if (!timetable.length) {
+      return {
+        hasSchedule: false,
+        score: 0,
+        grade: '—',
+        label: 'Sem grade gerada',
+        breakdown: []
+      };
+    }
+
+    const settings = data.settings || { days_per_week: 5, periods_per_day: 6 };
+    const classById = new Map((data.classes || []).map((c) => [Number(c.id), c]));
+    const availMap = data.availability || {};
+
+    // 1. Verificação de conflitos rígidos (professor, sala, indisponibilidade)
+    let hardConflicts = 0;
+    const seenTeacher = new Set();
+    const seenRoom = new Set();
+    for (const a of timetable) {
+      const cls = classById.get(Number(a.class_id));
+      const shift = cls ? cls.shift || 'Manhã' : 'Manhã';
+      const phys = mapToPhysicalSlot(settings, shift, Number(a.period));
+      if (a.teacher_id) {
+        if (availMap[`${a.teacher_id}_${a.day}_${a.period}`] === 0) hardConflicts++;
+        const tk = `${a.teacher_id}_${phys.band}_${a.day}_${phys.bandPeriod}`;
+        if (seenTeacher.has(tk)) hardConflicts++;
+        seenTeacher.add(tk);
+      }
+      if (a.room_id) {
+        const rk = `${a.room_id}_${phys.band}_${a.day}_${phys.bandPeriod}`;
+        if (seenRoom.has(rk)) hardConflicts++;
+        seenRoom.add(rk);
+      }
+    }
+    const conflictScore = Math.max(0, 100 - hardConflicts * 25);
+
+    // 2. Aderência BNCC / FGB nos primeiros horários
+    let bnccTotal = 0;
+    let bnccPrime = 0;
+    let unwantedConsec = 0;
+    const slotKeySet = new Set(timetable.map((a) => `${a.class_id}_${a.subject_id}_${a.day}_${a.period}`));
+
+    for (const a of timetable) {
+      const cls = classById.get(Number(a.class_id));
+      const shift = cls ? cls.shift || 'Manhã' : 'Manhã';
+      const cNp = getShiftPeriods(settings, shift, cls?.level);
+      const lunchAfter = shift === 'Integral' ? getIntegralLunchAfter(settings, cNp) : -1;
+      const primeCutoff = shift === 'Integral' ? lunchAfter : Math.ceil(cNp / 2);
+      const cat = a.subject_category || 'BNCC';
+      const isBncc = cat === 'BNCC' || cat === 'Formação Geral Básica';
+      const isTech = cat === 'Técnico SEE-MG' || cat === 'Curso Técnico';
+      if (isBncc) {
+        bnccTotal++;
+        if (Number(a.period) < primeCutoff) bnccPrime++;
+      }
+      if (!isTech && Number(a.period) + 1 < cNp && Number(a.period) + 1 !== lunchAfter) {
+        if (slotKeySet.has(`${a.class_id}_${a.subject_id}_${a.day}_${Number(a.period) + 1}`)) {
+          unwantedConsec++;
+        }
+      }
+    }
+    const bnccScore = bnccTotal ? Math.round((bnccPrime / bnccTotal) * 100) : 100;
+
+    // 3. Eficiência de janelas docentes
+    const analytics = computeTeacherAnalytics(data);
+    const activeTeachers = analytics.teachers.filter((t) => t.allocated > 0).length || 1;
+    const avgGapPerTeacher = analytics.totalGaps / activeTeachers;
+    const gapScore = Math.max(0, Math.min(100, Math.round(100 - avgGapPerTeacher * 24)));
+
+    // 4. Dispersão pedagógica (sem repetições consecutivas indevidas)
+    const dispersionScore = Math.max(0, Math.min(100, Math.round(100 - (unwantedConsec / Math.max(1, timetable.length)) * 220)));
+
+    // 5. Conformidade LDB / MEC (carga horária anual)
+    let ldbScore = 100;
+    if (global.HIETools && typeof global.HIETools.computeLdbCompliance === 'function') {
+      const ldbRows = global.HIETools.computeLdbCompliance(data);
+      if (ldbRows.length) {
+        ldbScore = Math.round((ldbRows.filter((r) => r.ok).length / ldbRows.length) * 100);
+      }
+    }
+
+    const total = Math.round(
+      conflictScore * 0.30 +
+      gapScore * 0.22 +
+      bnccScore * 0.20 +
+      dispersionScore * 0.16 +
+      ldbScore * 0.12
+    );
+
+    let grade = 'C';
+    let label = 'Atenção pedagógica recomendada';
+    if (hardConflicts === 0 && total >= 95) {
+      grade = 'A+';
+      label = 'Excelência Padrão Internacional';
+    } else if (hardConflicts === 0 && total >= 88) {
+      grade = 'A';
+      label = 'Grade Altamente Otimizada';
+    } else if (hardConflicts === 0 && total >= 78) {
+      grade = 'B+';
+      label = 'Boa Distribuição Pedagógica';
+    } else if (total >= 65) {
+      grade = 'B';
+      label = 'Equilíbrio Satisfatório';
+    } else if (total < 50) {
+      grade = 'D';
+      label = 'Revisão Urgente Necessária';
+    }
+
+    return {
+      hasSchedule: true,
+      score: total,
+      grade,
+      label,
+      hardConflicts,
+      totalGaps: analytics.totalGaps,
+      unwantedConsec,
+      bnccPrimePct: bnccScore,
+      breakdown: [
+        { key: 'conflicts', label: 'Zero Conflitos Obrigatórios', value: conflictScore, detail: hardConflicts === 0 ? '0 choques' : `${hardConflicts} conflito(s)` },
+        { key: 'gaps', label: 'Bem-estar Docente (Janelas)', value: gapScore, detail: `${analytics.totalGaps} janela(s)` },
+        { key: 'bncc', label: 'Prioridade BNCC / 1ºs Horários', value: bnccScore, detail: `${bnccScore}% no topo` },
+        { key: 'dispersion', label: 'Dispersão Semanal Equilibrada', value: dispersionScore, detail: `${unwantedConsec} consecutiva(s)` },
+        { key: 'ldb', label: 'Conformidade LDB / MEC', value: ldbScore, detail: `${ldbScore}% das turmas` }
+      ]
+    };
+  }
+
   global.HIEEngine = {
     buildSchedule,
     diagnoseData,
     validateMoveOrSwap,
+    suggestValidDestinations,
+    computeQualityScore,
     computeTeacherAnalytics,
     getPeriodTimes,
     getShiftPeriods,

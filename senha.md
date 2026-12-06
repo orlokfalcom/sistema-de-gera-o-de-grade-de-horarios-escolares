@@ -11,6 +11,15 @@
 | `coordenacao` | Coordenação Pedagógica | `Coord@2026` |
 | `secretaria` | Secretaria Escolar | `Secretaria@2026` |
 
+## Perfis de acesso (RBAC) e governança
+
+| Perfil | Permissões principais |
+| :--- | :--- |
+| `Administrador` | Acesso total, **Gestão de Usuários** (criar, redefinir senhas e remover contas), **Trilha de Auditoria** e limpeza de dados |
+| `Direção` | Gestão escolar completa, **Trilha de Auditoria**, exportação de relatórios executivos e limpeza de dados |
+| `Coordenação` | Planejamento pedagógico, ementas, turmas, docentes, cargas, geração/edição de grades e configurações |
+| `Secretaria` | Cadastros operacionais, consulta/impressão de grades, Substituto Rápido, WhatsApp e calendário `.ics` |
+
 ## Comportamento de sessão
 
 - **Sempre deslogado ao carregar o site:** a sessão autenticada existe apenas em memória (não utiliza cookies persistentes, `sessionStorage` nem grava estado logado em `localStorage`). Ao recarregar a página, abrir em nova aba ou retornar pelo histórico do navegador, o sistema sempre solicita login novamente.

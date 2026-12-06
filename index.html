@@ -59,6 +59,7 @@
       </span>
     </button>
     <div class="top-actions">
+      <button class="btn light cmd-trigger" type="button" onclick="HIE.openCommandPalette()" title="Paleta de Comandos e Busca Global (Ctrl+K)">⌕ Comandos <kbd>Ctrl+K</kbd></button>
       <span class="status" id="modeStatus"><i></i> Modo Navegador · GitHub Pages</span>
       <span class="auth-user-pill" id="authUserBadge" hidden></span>
       <button class="btn light small-btn" type="button" id="changePassBtn" onclick="HIE.openChangePasswordModal()" title="Alterar sua senha" hidden>🔑 Senha</button>
@@ -130,6 +131,7 @@
       </div>
 
       <div id="pedagogyStepper" class="pedagogy-stepper"></div>
+      <div id="qualityDashboard" class="quality-dashboard"></div>
 
       <div class="overview-grid">
         <article class="info-card">
@@ -411,6 +413,7 @@
             <input type="checkbox" id="printOnePerPage" checked onchange="HIE.togglePrintPageBreak()">
             <span>1 pág./grade</span>
           </label>
+          <button class="btn light" type="button" onclick="HIE.openExecutiveReport()" title="Abrir Relatório Executivo Institucional (PDF)">📄 Relatório PDF</button>
           <button class="btn light" type="button" onclick="HIE.printSchedule()">Imprimir / PDF</button>
           <button class="btn light" type="button" onclick="HIE.exportExcel()">Exportar Excel</button>
           <button class="btn light" type="button" onclick="HIE.quickShareSchedule('whatsapp')" title="Copiar grade selecionada formatada para WhatsApp">WhatsApp</button>
@@ -506,6 +509,25 @@
             <button type="button" class="btn light small-btn" onclick="HIE.setPisoPreset(40)">40h</button>
           </div>
           <div id="pisoCalcResult" class="piso-result"></div>
+        </article>
+
+        <article class="tool-card tool-card-wide">
+          <div class="tool-card-head">
+            <span class="tool-badge">Inteligência Operacional</span>
+            <h3>Mapa de Calor de Ocupação da Escola (Heatmap)</h3>
+            <p>Visualize a taxa de ocupação por dia e horário e clique em qualquer célula para ver instantaneamente <b>professores livres</b> (para reuniões, hora-atividade ou cobertura) e <b>salas disponíveis</b>.</p>
+          </div>
+          <div class="tool-controls">
+            <select id="heatmapBandSelect" onchange="HIE.renderHeatmap()">
+              <option value="all">Todos os turnos combinados</option>
+              <option value="0">Faixa Manhã (inclui Integral pré-almoço)</option>
+              <option value="1">Faixa Tarde (inclui Integral pós-almoço)</option>
+              <option value="2">Faixa Noite</option>
+            </select>
+            <button type="button" class="btn light small-btn" onclick="HIE.openExecutiveReport()">📄 Emitir Relatório Executivo</button>
+          </div>
+          <div id="heatmapGrid" class="heatmap-container"></div>
+          <div id="heatmapInspector" class="heatmap-inspector"></div>
         </article>
 
         <article class="tool-card tool-card-wide">
@@ -756,6 +778,49 @@
         <button class="btn danger-btn" type="button" onclick="HIE.clearAll()">Limpar todos os dados</button>
       </div>
 
+      <div id="governanceSection" class="governance-section" hidden>
+        <div class="subhead">
+          <h3>Governança, Usuários (RBAC) e Trilha de Auditoria</h3>
+          <p>Controle de contas institucionais e rastreabilidade completa de operações críticas.</p>
+        </div>
+
+        <div id="adminUsersCard" class="gov-card" hidden>
+          <div class="gov-card-head">
+            <div>
+              <span class="tool-badge">Exclusivo Administrador</span>
+              <h4>Gestão de Usuários e Perfis de Acesso</h4>
+            </div>
+          </div>
+          <form id="createUserForm" class="form-grid" onsubmit="HIE.createAuthUser(event)">
+            <input name="username" placeholder="Usuário (ex.: maria.coord)" required pattern="[a-z0-9._-]{3,32}" title="3 a 32 caracteres: letras minúsculas, números, ., -, _">
+            <input name="name" placeholder="Nome / Setor" required>
+            <select name="role">
+              <option value="Secretaria">Secretaria</option>
+              <option value="Coordenação">Coordenação</option>
+              <option value="Direção">Direção</option>
+              <option value="Administrador">Administrador</option>
+            </select>
+            <input name="password" type="password" minlength="6" placeholder="Senha inicial (mín. 6)" required>
+            <button class="btn primary" type="submit">Criar usuário</button>
+          </form>
+          <div id="adminUsersList" class="data-list"></div>
+        </div>
+
+        <div id="auditLogCard" class="gov-card" hidden>
+          <div class="gov-card-head">
+            <div>
+              <span class="tool-badge badge-indigo">Conformidade &amp; Segurança</span>
+              <h4>Trilha de Auditoria do Sistema</h4>
+            </div>
+            <div class="actions">
+              <button type="button" class="btn light small-btn" onclick="HIE.refreshGovernance()">↻ Atualizar</button>
+              <button type="button" class="btn light small-btn" onclick="HIE.exportAuditCsv()">Exportar CSV</button>
+            </div>
+          </div>
+          <div id="auditLogsList" class="audit-table-wrap"></div>
+        </div>
+      </div>
+
       <div class="notice">
         <b>Como o otimizador decide?</b>
         <p>As restrições obrigatórias são tratadas como bloqueios: turma, professor e sala não podem ocupar dois lugares no mesmo período; indisponibilidades e regras de turno são respeitadas; cargas semanais são integralmente atendidas. Na pontuação pedagógica, o motor prioriza disciplinas BNCC/FGB nos primeiros horários e agrupa aulas práticas do Técnico SEE-MG em blocos geminados de 2 períodos.</p>
@@ -769,6 +834,22 @@
   </main>
 
   <div id="toast" class="toast"></div>
+
+  <div id="hieCmdPalette" class="cmd-backdrop" role="dialog" aria-modal="true" aria-label="Paleta de Comandos" hidden>
+    <div class="cmd-box">
+      <div class="cmd-input-row">
+        <span class="cmd-ico" aria-hidden="true">⌕</span>
+        <input id="cmdSearchInput" type="search" placeholder="Digite um comando, turma, professor, disciplina ou sala..." autocomplete="off" oninput="HIE.onCommandInput()" onkeydown="HIE.onCommandKeyDown(event)">
+        <kbd>Esc</kbd>
+      </div>
+      <div id="cmdResults" class="cmd-results" role="listbox"></div>
+      <div class="cmd-foot">
+        <span><kbd>↑</kbd><kbd>↓</kbd> navegar</span>
+        <span><kbd>Enter</kbd> executar</span>
+        <span><kbd>Ctrl+K</kbd> abrir/fechar</span>
+      </div>
+    </div>
+  </div>
 
   <div id="hieModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle" hidden>
     <div class="modal-card">
