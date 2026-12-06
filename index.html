@@ -11,7 +11,43 @@
   <link rel="icon" type="image/svg+xml" href="./static/logo.svg">
   <link rel="stylesheet" href="./static/style.css">
 </head>
-<body>
+<body class="auth-locked">
+  <section id="authGate" class="auth-gate" aria-label="Acesso ao sistema H.E.I">
+    <div class="auth-card">
+      <div class="auth-head">
+        <span class="brandmark auth-brandmark" aria-hidden="true">
+          <img src="./static/logo.svg" alt="" width="44" height="44">
+        </span>
+        <div>
+          <div class="auth-eyebrow">ACESSO RESTRITO • H.E.I</div>
+          <h1>Horário Escolar Inteligente</h1>
+          <p>Informe seu usuário e senha para acessar o planejamento escolar.</p>
+        </div>
+      </div>
+
+      <form id="authLoginForm" class="auth-form" onsubmit="HIE.submitLogin(event)" autocomplete="off">
+        <label class="auth-field">
+          <span>Usuário</span>
+          <input id="authUsername" name="username" type="text" placeholder="Ex.: admin" autocomplete="username" required autofocus>
+        </label>
+        <label class="auth-field">
+          <span>Senha</span>
+          <div class="auth-pass-wrap">
+            <input id="authPassword" name="password" type="password" placeholder="Digite sua senha" autocomplete="current-password" required>
+            <button type="button" class="auth-eye" id="authTogglePass" onclick="HIE.toggleLoginPassword()" title="Mostrar/ocultar senha" aria-label="Mostrar ou ocultar senha">👁</button>
+          </div>
+        </label>
+        <div id="authError" class="auth-error" role="alert" hidden></div>
+        <button type="submit" class="btn primary big auth-submit" id="authSubmitBtn">Entrar no sistema</button>
+      </form>
+
+      <div class="auth-foot">
+        <small>🔒 Por segurança, o sistema sempre inicia deslogado ao carregar a página. Consulte <code>senha.md</code> para as credenciais iniciais.</small>
+        <button class="btn light icon-btn" type="button" id="authThemeToggle" onclick="HIE.toggleTheme()" title="Alternar modo claro/escuro" aria-label="Alternar tema">☾</button>
+      </div>
+    </div>
+  </section>
+
   <header class="topbar">
     <button type="button" class="brand" onclick="HIE.goHome()" title="Voltar ao início" aria-label="H.E.I — Voltar ao início">
       <span class="brandmark" aria-hidden="true">
@@ -24,6 +60,9 @@
     </button>
     <div class="top-actions">
       <span class="status" id="modeStatus"><i></i> Modo Navegador · GitHub Pages</span>
+      <span class="auth-user-pill" id="authUserBadge" hidden></span>
+      <button class="btn light small-btn" type="button" id="changePassBtn" onclick="HIE.openChangePasswordModal()" title="Alterar sua senha" hidden>🔑 Senha</button>
+      <button class="btn danger-btn small-btn" type="button" id="logoutBtn" onclick="HIE.logout()" title="Encerrar sessão" hidden>Sair</button>
       <button class="btn light" type="button" onclick="HIEHelp.open()" title="Abrir Assistente de Ajuda e IA (atalho F1)">? Ajuda (F1)</button>
       <button class="btn light icon-btn" type="button" id="themeToggle" onclick="HIE.toggleTheme()" title="Alternar modo claro/escuro" aria-label="Alternar tema">☾</button>
       <button class="btn light" type="button" onclick="HIE.downloadTemplate()">Modelo Excel</button>
@@ -860,6 +899,7 @@
   </button>
 
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="./static/auth.js"></script>
   <script src="./static/engine.js"></script>
   <script src="./static/storage.js"></script>
   <script src="./static/excel.js"></script>

@@ -76,10 +76,12 @@
   function applyTheme(mode) {
     const isDark = mode === 'dark';
     document.documentElement.classList.toggle('dark', isDark);
-    const btn = document.getElementById('themeToggle');
-    if (btn) {
-      btn.textContent = isDark ? '☀' : '☾';
-      btn.title = isDark ? 'Alternar para modo claro' : 'Alternar para modo escuro';
+    for (const id of ['themeToggle', 'authThemeToggle']) {
+      const btn = document.getElementById(id);
+      if (btn) {
+        btn.textContent = isDark ? '☀' : '☾';
+        btn.title = isDark ? 'Alternar para modo claro' : 'Alternar para modo escuro';
+      }
     }
   }
 
@@ -140,8 +142,58 @@
   }
 
   async function refresh() {
+    if (window.HIEAuth && !window.HIEAuth.isAuthenticated()) return;
     DATA = await window.HIEStore.getData();
     renderAll();
+  }
+
+  function renderAuthState(user) {
+    const gate = document.getElementById('authGate');
+    const badge = document.getElementById('authUserBadge');
+    const passBtn = document.getElementById('changePassBtn');
+    const logoutBtn = document.getElementById('logoutBtn');
+    const errBox = document.getElementById('authError');
+
+    if (user) {
+      document.body.classList.remove('auth-locked');
+      if (gate) gate.hidden = true;
+      if (badge) {
+        badge.textContent = `${user.name} · ${user.role}`;
+        badge.hidden = false;
+      }
+      if (passBtn) passBtn.hidden = false;
+      if (logoutBtn) logoutBtn.hidden = false;
+      if (errBox) {
+        errBox.hidden = true;
+        errBox.textContent = '';
+      }
+      const form = document.getElementById('authLoginForm');
+      if (form) form.reset();
+      const passInput = document.getElementById('authPassword');
+      if (passInput) passInput.type = 'password';
+      refresh().catch((e) => toast(e.message, true));
+    } else {
+      document.body.classList.add('auth-locked');
+      if (gate) gate.hidden = false;
+      if (badge) {
+        badge.textContent = '';
+        badge.hidden = true;
+      }
+      if (passBtn) passBtn.hidden = true;
+      if (logoutBtn) logoutBtn.hidden = true;
+      DATA = null;
+      selectedSlot = null;
+      undoStack = [];
+      redoStack = [];
+      if (window.HIEHelp) window.HIEHelp.close();
+      closeModal(false);
+      const passInput = document.getElementById('authPassword');
+      if (passInput) {
+        passInput.value = '';
+        passInput.type = 'password';
+      }
+      setTimeout(() => document.getElementById('authUsername')?.focus(), 40);
+    }
   }
 
   function renderAll() {
@@ -2412,6 +2464,101 @@
       window.HIEStore.clearAll();
       await refresh();
       toast('Todos os dados foram limpos.');
+    },
+
+    async submitLogin(e) {
+      e.preventDefault();
+      const userEl = document.getElementById('authUsername');
+      const passEl = document.getElementById('authPassword');
+      const errBox = document.getElementById('authError');
+      const btn = document.getElementById('authSubmitBtn');
+      if (!window.HIEAuth) return;
+
+      if (errBox) {
+        errBox.hidden = true;
+        errBox.textContent = '';
+      }
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Entrando...';
+      }
+      try {
+        const user = await window.HIEAuth.login(userEl?.value || '', passEl?.value || '');
+        toast(`Bem-vindo(a), ${user.name}!`);
+      } catch (err) {
+        if (errBox) {
+          errBox.textContent = err.message || 'Usuário ou senha inválidos.';
+          errBox.hidden = false;
+        }
+        if (passEl) {
+          passEl.value = '';
+          passEl.focus();
+        }
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = 'Entrar no sistema';
+        }
+      }
+    },
+
+    toggleLoginPassword() {
+      const passEl = document.getElementById('authPassword');
+      const btn = document.getElementById('authTogglePass');
+      if (!passEl) return;
+      const show = passEl.type === 'password';
+      passEl.type = show ? 'text' : 'password';
+      if (btn) btn.textContent = show ? '🙈' : '👁';
+    },
+
+    async logout() {
+      if (!window.HIEAuth) return;
+      await window.HIEAuth.logout();
+      toast('Sessão encerrada.');
+    },
+
+    openChangePasswordModal() {
+      if (!window.HIEAuth || !window.HIEAuth.isAuthenticated()) return;
+      const user = window.HIEAuth.getUser();
+      openModal({
+        title: `Alterar senha — ${user.username}`,
+        bodyHtml: `
+          <form id="changePasswordForm" class="edit-modal-form" onsubmit="HIE.submitChangePassword(event)">
+            <label>Senha atual
+              <input name="current_password" type="password" autocomplete="current-password" required>
+            </label>
+            <label>Nova senha (mínimo 6 caracteres)
+              <input name="new_password" type="password" minlength="6" autocomplete="new-password" required>
+            </label>
+            <label>Confirmar nova senha
+              <input name="confirm_password" type="password" minlength="6" autocomplete="new-password" required>
+            </label>
+          </form>
+        `,
+        footHtml: `
+          <button type="button" class="btn light" onclick="HIE.closeModal(false)">Cancelar</button>
+          <button type="submit" form="changePasswordForm" class="btn primary">Salvar nova senha</button>
+        `
+      });
+    },
+
+    async submitChangePassword(e) {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const cur = String(fd.get('current_password') || '');
+      const next = String(fd.get('new_password') || '');
+      const confirm = String(fd.get('confirm_password') || '');
+      if (next !== confirm) {
+        toast('A confirmação da nova senha não confere.', true);
+        return;
+      }
+      try {
+        const res = await window.HIEAuth.changePassword(cur, next);
+        closeModal(true);
+        toast(res.message || 'Senha alterada com sucesso.');
+      } catch (err) {
+        toast(err.message, true);
+      }
     }
   };
 
@@ -2422,6 +2569,7 @@
   });
 
   document.addEventListener('keydown', (e) => {
+    if (window.HIEAuth && !window.HIEAuth.isAuthenticated()) return;
     const tag = (e.target && e.target.tagName) || '';
     const isInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
     if (!isInput && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
@@ -2452,5 +2600,12 @@
   });
 
   initTheme();
-  refresh().catch((e) => toast(e.message, true));
+  if (window.HIEAuth) {
+    window.HIEAuth.onChange((user) => renderAuthState(user));
+    // Sempre inicia deslogado ao carregar a página
+    window.HIEAuth.logout({ silent: true });
+    renderAuthState(null);
+  } else {
+    refresh().catch((e) => toast(e.message, true));
+  }
 })();

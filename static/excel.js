@@ -21,9 +21,31 @@
     ws['!cols'] = colWidths.map((wch) => ({ wch }));
   }
 
+  async function downloadServerFile(url, fallbackName) {
+    const headers = global.HIEAuth ? global.HIEAuth.getAuthHeaders() : {};
+    const res = await fetch(url, { headers });
+    if (res.status === 401 && global.HIEAuth) {
+      global.HIEAuth.handleUnauthorized();
+      throw new Error('Sessão expirada. Faça login novamente.');
+    }
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'Falha ao baixar arquivo do servidor.');
+    }
+    const blob = await res.blob();
+    const objUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = objUrl;
+    a.download = fallbackName;
+    a.click();
+    URL.revokeObjectURL(objUrl);
+  }
+
   function downloadTemplate(mode) {
     if (mode === 'server') {
-      location.href = '/api/template';
+      downloadServerFile('/api/template', 'HIE_modelo_importacao.xlsx').catch((e) => {
+        if (global.alert) global.alert(e.message);
+      });
       return;
     }
     if (!hasXLSX()) {
@@ -74,8 +96,10 @@
     if (store.mode === 'server') {
       const fd = new FormData();
       fd.append('file', file);
-      const r = await fetch('/api/import', { method: 'POST', body: fd });
+      const headers = global.HIEAuth ? global.HIEAuth.getAuthHeaders() : {};
+      const r = await fetch('/api/import', { method: 'POST', headers, body: fd });
       const d = await r.json().catch(() => ({}));
+      if (r.status === 401 && global.HIEAuth) global.HIEAuth.handleUnauthorized();
       if (!r.ok) throw new Error(d.error || 'Falha ao importar planilha.');
       return d;
     }
@@ -113,7 +137,9 @@
 
   function exportExcel(data, mode) {
     if (mode === 'server') {
-      location.href = '/api/export';
+      downloadServerFile('/api/export', 'HIE_horarios.xlsx').catch((e) => {
+        if (global.alert) global.alert(e.message);
+      });
       return;
     }
     if (!data.timetable || !data.timetable.length) {

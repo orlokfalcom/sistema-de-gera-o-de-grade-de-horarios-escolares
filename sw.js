@@ -1,10 +1,11 @@
-const CACHE_NAME = 'hei-escolar-v1';
+const CACHE_NAME = 'hei-escolar-v2';
 const APP_SHELL = [
   './',
   './index.html',
   './manifest.json',
   './static/logo.svg',
   './static/style.css',
+  './static/auth.js',
   './static/engine.js',
   './static/storage.js',
   './static/excel.js',

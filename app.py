@@ -5,12 +5,14 @@ import math
 import os
 import random
 import re
+import secrets
 import sqlite3
 
 from flask import Flask, Response, jsonify, request, send_file
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
+from werkzeug.security import check_password_hash, generate_password_hash
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(APP_DIR, "hie.db")
@@ -55,6 +57,37 @@ DEFAULT_SHIFT_PERIODS = {
     "Noite": 4,
     "Integral": 9,
 }
+
+# Contas iniciais com hash PBKDF2-SHA256 (senhas iniciais documentadas em senha.md)
+INITIAL_USERS = [
+    (
+        "admin",
+        "Administrador",
+        "Administrador",
+        "pbkdf2:sha256:600000$115F5Tjr4tC3rZy0$0eb8712596214931404b3a80518abf16d5e6a4703077040aa76bc6f9018ea8f0",
+    ),
+    (
+        "direcao",
+        "Direção Escolar",
+        "Direção",
+        "pbkdf2:sha256:600000$892eRp3wR5m6OCpG$33dd41c672573932d58563882d55cadbb5fca589ced660ae370811f8a41896e5",
+    ),
+    (
+        "coordenacao",
+        "Coordenação Pedagógica",
+        "Coordenação",
+        "pbkdf2:sha256:600000$5eooxzMA9uJ14Y2k$09a899d5edfa97358013d36e26dc1bb5f3e34d5c2ab1b6c192730bf1272c2296",
+    ),
+    (
+        "secretaria",
+        "Secretaria Escolar",
+        "Secretaria",
+        "pbkdf2:sha256:600000$UwjUpxi5IUDMPQPG$664ac4dd05b44b27dbefa29f9721596325d3a7043eb2ac8c57a59e678936d2dd",
+    ),
+]
+
+# Tokens em memória (sem cookies persistentes — cada recarregamento exige novo login)
+ACTIVE_TOKENS = {}
 
 
 def parse_shift_periods(raw, fallback=6):
@@ -343,6 +376,13 @@ CREATE TABLE IF NOT EXISTS requirements (
  lessons_per_week INTEGER NOT NULL, room_id INTEGER REFERENCES rooms(id) ON DELETE SET NULL,
  UNIQUE(class_id, subject_id)
 );
+CREATE TABLE IF NOT EXISTS users (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ username TEXT NOT NULL UNIQUE,
+ name TEXT NOT NULL,
+ role TEXT NOT NULL DEFAULT 'Usuário',
+ password_hash TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS timetable (
  id INTEGER PRIMARY KEY AUTOINCREMENT, class_id INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
  subject_id INTEGER NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
@@ -398,6 +438,11 @@ def init_db():
     tt_cols = [r["name"] for r in c.execute("PRAGMA table_info(timetable)").fetchall()]
     if "locked" not in tt_cols:
         c.execute("ALTER TABLE timetable ADD COLUMN locked INTEGER NOT NULL DEFAULT 0")
+    if c.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
+        c.executemany(
+            "INSERT OR IGNORE INTO users(username, name, role, password_hash) VALUES(?,?,?,?)",
+            INITIAL_USERS,
+        )
     c.commit()
     c.close()
 
@@ -419,6 +464,65 @@ def execute(sql, args=()):
         return cur.lastrowid
     finally:
         c.close()
+
+
+@app.before_request
+def require_api_auth():
+    if not request.path.startswith("/api/"):
+        return None
+    if request.path in ("/api/auth/login", "/api/auth/logout"):
+        return None
+    token = request.headers.get("X-Auth-Token", "").strip()
+    if not token or token not in ACTIVE_TOKENS:
+        return jsonify(error="Autenticação obrigatória. Faça login para continuar."), 401
+    return None
+
+
+@app.post("/api/auth/login")
+def auth_login():
+    d = request.json or {}
+    username = str(d.get("username") or "").strip().lower()
+    password = str(d.get("password") or "")
+    if not username or not password:
+        return jsonify(error="Informe usuário e senha."), 400
+    found = rows("SELECT * FROM users WHERE LOWER(username)=?", (username,))
+    if not found or not check_password_hash(found[0]["password_hash"], password):
+        return jsonify(error="Usuário ou senha inválidos."), 401
+    u = found[0]
+    token = secrets.token_urlsafe(32)
+    user_info = {"username": u["username"], "name": u["name"], "role": u["role"]}
+    ACTIVE_TOKENS[token] = user_info
+    return jsonify(ok=True, token=token, user=user_info)
+
+
+@app.post("/api/auth/logout")
+def auth_logout():
+    token = request.headers.get("X-Auth-Token", "").strip()
+    if not token:
+        d = request.get_json(silent=True) or {}
+        token = str(d.get("token") or "").strip()
+    if token:
+        ACTIVE_TOKENS.pop(token, None)
+    return jsonify(ok=True)
+
+
+@app.post("/api/auth/change-password")
+def auth_change_password():
+    token = request.headers.get("X-Auth-Token", "").strip()
+    session_user = ACTIVE_TOKENS.get(token)
+    if not session_user:
+        return jsonify(error="Sessão inválida. Faça login novamente."), 401
+    d = request.json or {}
+    current_password = str(d.get("current_password") or "")
+    new_password = str(d.get("new_password") or "")
+    if len(new_password) < 6:
+        return jsonify(error="A nova senha deve ter pelo menos 6 caracteres."), 400
+    found = rows("SELECT * FROM users WHERE username=?", (session_user["username"],))
+    if not found or not check_password_hash(found[0]["password_hash"], current_password):
+        return jsonify(error="Senha atual incorreta."), 400
+    new_hash = generate_password_hash(new_password, method="pbkdf2:sha256:600000")
+    execute("UPDATE users SET password_hash=? WHERE id=?", (new_hash, found[0]["id"]))
+    return jsonify(ok=True, message="Senha alterada com sucesso.")
 
 
 @app.route("/")

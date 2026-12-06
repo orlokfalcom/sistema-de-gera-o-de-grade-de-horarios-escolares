@@ -338,11 +338,16 @@
   }
 
   async function apiFetch(url, opts = {}) {
+    const authHeaders = global.HIEAuth ? global.HIEAuth.getAuthHeaders() : {};
+    const { headers: extraHeaders, ...restOpts } = opts;
     const res = await fetch(url, {
-      headers: { 'Content-Type': 'application/json' },
-      ...opts
+      ...restOpts,
+      headers: { 'Content-Type': 'application/json', ...authHeaders, ...(extraHeaders || {}) }
     });
     const data = await res.json().catch(() => ({}));
+    if (res.status === 401 && global.HIEAuth) {
+      global.HIEAuth.handleUnauthorized();
+    }
     if (!res.ok) {
       throw new Error(data.error || (data.errors && data.errors.join(' ')) || 'Erro na operação');
     }

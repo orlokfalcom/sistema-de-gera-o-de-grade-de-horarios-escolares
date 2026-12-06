@@ -471,6 +471,7 @@
   }
 
   function open(tabName) {
+    if (global.HIEAuth && !global.HIEAuth.isAuthenticated()) return;
     const drawer = document.getElementById('hieHelpDrawer');
     if (!drawer) return;
     isOpen = true;
