@@ -9,7 +9,7 @@
   <meta name="theme-color" content="#2457d6">
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/svg+xml" href="./static/logo.svg">
-  <link rel="stylesheet" href="./static/style.css">
+  <link rel="stylesheet" href="./static/style.css?v=4">
 </head>
 <body class="auth-locked">
   <section id="authGate" class="auth-gate" aria-label="Acesso ao sistema H.E.I">
@@ -25,7 +25,7 @@
         </div>
       </div>
 
-      <form id="authLoginForm" class="auth-form" onsubmit="HIE.submitLogin(event)" autocomplete="off">
+      <form id="authLoginForm" class="auth-form" method="post" action="javascript:void(0)" onsubmit="HIE.submitLogin(event)" autocomplete="off">
         <label class="auth-field">
           <span>Usuário</span>
           <input id="authUsername" name="username" type="text" placeholder="Ex.: admin" autocomplete="username" required autofocus>
@@ -979,14 +979,14 @@
     <small>F1</small>
   </button>
 
-  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <script src="./static/auth.js"></script>
-  <script src="./static/engine.js"></script>
-  <script src="./static/storage.js"></script>
-  <script src="./static/excel.js"></script>
-  <script src="./static/tools.js"></script>
-  <script src="./static/app.js"></script>
-  <script src="./static/help.js"></script>
+  <script src="./static/auth.js?v=4"></script>
+  <script src="./static/engine.js?v=4"></script>
+  <script src="./static/storage.js?v=4"></script>
+  <script src="./static/excel.js?v=4"></script>
+  <script src="./static/tools.js?v=4"></script>
+  <script src="./static/app.js?v=4"></script>
+  <script src="./static/help.js?v=4"></script>
+  <script async src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
       window.addEventListener('load', () => {

@@ -8,6 +8,7 @@ import random
 import re
 import secrets
 import sqlite3
+import unicodedata
 
 from flask import Flask, Response, jsonify, request, send_file
 from openpyxl import Workbook, load_workbook
@@ -512,17 +513,37 @@ def require_api_auth():
     return None
 
 
+def normalize_ident(val):
+    s = str(val or "").strip().strip("`'\"").strip()
+    s = unicodedata.normalize("NFD", s)
+    s = "".join(ch for ch in s if unicodedata.category(ch) != "Mn")
+    return s.lower()
+
+
 @app.post("/api/auth/login")
 def auth_login():
     d = request.json or {}
-    username = str(d.get("username") or "").strip().lower()
-    password = str(d.get("password") or "")
-    if not username or not password:
+    ident = normalize_ident(d.get("username"))
+    raw_pass = str(d.get("password") or "")
+    pass_candidates = []
+    for cand in (raw_pass, raw_pass.strip(), raw_pass.strip().strip("`").strip()):
+        if cand and cand not in pass_candidates:
+            pass_candidates.append(cand)
+    if not ident or not pass_candidates:
         return jsonify(error="Informe usuário e senha."), 400
-    found = rows("SELECT * FROM users WHERE LOWER(username)=?", (username,))
-    if not found or not check_password_hash(found[0]["password_hash"], password):
+    all_users = rows("SELECT * FROM users")
+    u = next(
+        (
+            row
+            for row in all_users
+            if normalize_ident(row["username"]) == ident
+            or normalize_ident(row["name"]) == ident
+            or normalize_ident(row["role"]) == ident
+        ),
+        None,
+    )
+    if not u or not any(check_password_hash(u["password_hash"], p) for p in pass_candidates):
         return jsonify(error="Usuário ou senha inválidos."), 401
-    u = found[0]
     token = secrets.token_urlsafe(32)
     user_info = {"username": u["username"], "name": u["name"], "role": u["role"]}
     ACTIVE_TOKENS[token] = user_info

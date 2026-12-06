@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hei-escolar-v3';
+const CACHE_NAME = 'hei-escolar-v4';
 const APP_SHELL = [
   './',
   './index.html',
@@ -36,30 +36,31 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.pathname.startsWith('/api/')) return;
 
-  // Network-first para HTML/navegação; cache-first com fallback para ativos estáticos
-  if (req.mode === 'navigate' || req.destination === 'document') {
+  // Network-first para HTML e ativos locais (evita servir scripts antigos de login em cache)
+  if (url.origin === self.location.origin) {
     event.respondWith(
       fetch(req)
         .then((res) => {
-          const clone = res.clone();
-          caches.open(CACHE_NAME).then((c) => c.put(req, clone)).catch(() => {});
+          if (res.ok) {
+            const clone = res.clone();
+            caches.open(CACHE_NAME).then((c) => c.put(req, clone)).catch(() => {});
+          }
           return res;
         })
-        .catch(() => caches.match(req).then((r) => r || caches.match('./index.html')))
+        .catch(() =>
+          caches.match(req).then((r) => {
+            if (r) return r;
+            if (req.mode === 'navigate' || req.destination === 'document') {
+              return caches.match('./index.html');
+            }
+            return undefined;
+          })
+        )
     );
     return;
   }
 
   event.respondWith(
-    caches.match(req).then((cached) => {
-      if (cached) return cached;
-      return fetch(req).then((res) => {
-        if (res.ok && url.origin === self.location.origin) {
-          const clone = res.clone();
-          caches.open(CACHE_NAME).then((c) => c.put(req, clone)).catch(() => {});
-        }
-        return res;
-      });
-    })
+    caches.match(req).then((cached) => cached || fetch(req))
   );
 });

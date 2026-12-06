@@ -153,13 +153,31 @@
     return 'hie_' + Array.from(arr, (b) => b.toString(16).padStart(2, '0')).join('');
   }
 
+  function normIdent(val) {
+    return String(val || '')
+      .trim()
+      .replace(/^[`'"]+|[`'"]+$/g, '')
+      .trim()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+  }
+
+  function cleanPassVariants(raw) {
+    const exact = String(raw || '');
+    const trimmed = exact.trim();
+    const unquoted = trimmed.replace(/^`+|`+$/g, '').trim();
+    return [...new Set([exact, trimmed, unquoted].filter(Boolean))];
+  }
+
   function loadLocalUsers() {
     try {
       const raw = localStorage.getItem(USERS_STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed;
+          const valid = parsed.filter((u) => u && u.username && u.salt && u.hash);
+          if (valid.length > 0) return valid;
         }
       }
     } catch {
@@ -169,13 +187,17 @@
     try {
       localStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(seeded));
     } catch {
-      // ignora erro de quota
+      // ignora erro de quota / file://
     }
     return seeded;
   }
 
   function saveLocalUsers(users) {
-    localStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(users));
+    try {
+      localStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(users));
+    } catch {
+      // ignora erro de quota / file://
+    }
   }
 
   function loadLocalAudit() {
@@ -400,9 +422,9 @@
     },
 
     async login(username, password) {
-      const cleanUser = String(username || '').trim().toLowerCase();
-      const rawPass = String(password || '');
-      if (!cleanUser || !rawPass) {
+      const cleanUser = normIdent(username);
+      const passVariants = cleanPassVariants(password);
+      if (!cleanUser || !passVariants.length) {
         throw new Error('Informe usuário e senha.');
       }
 
@@ -410,7 +432,7 @@
         const res = await fetch('/api/auth/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username: cleanUser, password: rawPass })
+          body: JSON.stringify({ username: cleanUser, password: passVariants[0] })
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
@@ -423,8 +445,25 @@
       }
 
       const users = loadLocalUsers();
-      const found = users.find((u) => String(u.username || '').toLowerCase() === cleanUser);
-      if (!found || hashPassword(found.salt, rawPass) !== found.hash) {
+      const findUser = (list) =>
+        list.find(
+          (u) =>
+            normIdent(u.username) === cleanUser ||
+            normIdent(u.name) === cleanUser ||
+            normIdent(u.role) === cleanUser
+        );
+      let found = findUser(users);
+      // Fallback seguro: garante que contas iniciais de senha.md existam caso o storage esteja incompleto
+      if (!found) {
+        const initialMatch = findUser(INITIAL_USERS);
+        if (initialMatch && !users.some((u) => normIdent(u.username) === normIdent(initialMatch.username))) {
+          found = { ...initialMatch };
+          users.push(found);
+          saveLocalUsers(users);
+        }
+      }
+      const passwordOk = found && passVariants.some((p) => hashPassword(found.salt, p) === found.hash);
+      if (!found || !passwordOk) {
         throw new Error('Usuário ou senha inválidos.');
       }
 
@@ -515,7 +554,7 @@
 
   // Garante estado sempre deslogado ao restaurar página pelo cache do navegador (bfcache)
   global.addEventListener('pageshow', (event) => {
-    if (event.persisted || currentUser || authToken) {
+    if (event.persisted) {
       Auth.logout({ silent: false });
     }
   });
